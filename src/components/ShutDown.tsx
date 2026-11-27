@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import MossMark from '@/components/MossMark';
 
 export default function ShutDown({ onReturn }: { onReturn: () => void }) {
   const [visible, setVisible] = useState(false);
@@ -18,6 +19,7 @@ export default function ShutDown({ onReturn }: { onReturn: () => void }) {
       onClick={onReturn}
     >
       <div className="text-center px-8">
+        <MossMark size={44} className="mx-auto mb-5 opacity-80" />
         <p className="text-lg md:text-2xl text-bone/65 tracking-wider leading-relaxed font-mono">
           keep hope someone will find you
         </p>

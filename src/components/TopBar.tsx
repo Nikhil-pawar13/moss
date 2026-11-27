@@ -5,6 +5,7 @@ import { usePlayer } from '@/context/PlayerContext';
 import { useEnvironment } from '@/context/EnvironmentContext';
 import { useRoom } from '@/context/RoomContext';
 import { useSyncStatus, type SyncState } from '@/lib/syncStatus';
+import MossMark from '@/components/MossMark';
 import type { GlitchState, ThreatLevel } from '@/hooks/useThreatEngine';
 
 function getSyncTone(state: SyncState) {
@@ -119,6 +120,7 @@ export default function TopBar({
         {/* Left telemetry */}
         <div className="flex items-center gap-2 min-w-0">
           <span className="flex items-center gap-1.5 text-moss-bright font-semibold tracking-wider flex-shrink-0">
+            <MossMark size={16} className="rounded-[3px] flex-shrink-0" />
             <span className="w-1.5 h-1.5 rounded-full bg-moss-bright animate-pulse" />
             QZ-07 // LIVE
           </span>

@@ -81,16 +81,55 @@ export async function GET(request: Request) {
         >
           <div
             style={{
-              fontSize: '112px',
-              fontWeight: 700,
-              lineHeight: 1,
-              letterSpacing: '0.08em',
-              color: '#d6d2c4',
-              fontFamily: 'sans-serif',
               display: 'flex',
+              alignItems: 'center',
+              gap: '24px',
             }}
           >
-            MOSS
+            <div
+              style={{
+                width: '92px',
+                height: '92px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#17111a',
+                border: '3px solid #B784A7',
+                borderRadius: '20px',
+              }}
+            >
+              <svg width="72" height="72" viewBox="0 0 64 64" fill="none">
+                <path
+                  d="M12 17V12H17M47 12H52V17M12 47V52H17M47 52H52V47"
+                  stroke="#8B5E83"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M16.5 46V21.5L32 35.5L47.5 21.5V46"
+                  stroke="#DFBFE0"
+                  strokeWidth="5.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx="32" cy="18.5" r="4.2" fill="#F0DCF0" />
+                <circle cx="32" cy="18.5" r="7.2" stroke="#C8A2C8" strokeWidth="1.6" />
+              </svg>
+            </div>
+            <div
+              style={{
+                fontSize: '112px',
+                fontWeight: 700,
+                lineHeight: 1,
+                letterSpacing: '0.08em',
+                color: '#d6d2c4',
+                fontFamily: 'sans-serif',
+                display: 'flex',
+              }}
+            >
+              MOSS
+            </div>
           </div>
 
           <div

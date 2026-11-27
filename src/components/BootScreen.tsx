@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import MossMark from '@/components/MossMark';
 
 export default function BootScreen({ onDone }: { onDone: () => void }) {
   const [progress, setProgress] = useState(0);
@@ -32,6 +33,10 @@ export default function BootScreen({ onDone }: { onDone: () => void }) {
         <p className="text-moss-dim text-xs mb-1">scanning quarantine frequencies...</p>
         <p className="text-moss text-xs mb-1">carrier lock: MOSS // QZ-07 on 98.4 MHz</p>
         <p className="text-bone/80 text-xs mb-3">mounting auditorium receiver...</p>
+      </div>
+
+      <div className="mb-3 drop-shadow-[0_0_18px_rgba(200,162,200,0.38)]">
+        <MossMark size={56} />
       </div>
 
       <h1 className="stencil-title text-5xl md:text-7xl tracking-tight text-bone font-bold font-display uppercase mb-6">

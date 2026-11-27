@@ -1,5 +1,7 @@
 'use client';
 
+import MossMark from '@/components/MossMark';
+
 export default function Screensaver({ onDismiss }: { onDismiss: () => void }) {
   return (
     <div
@@ -10,8 +12,9 @@ export default function Screensaver({ onDismiss }: { onDismiss: () => void }) {
       onTouchStart={onDismiss}
       tabIndex={0}
     >
-      <div className="screensaver-text stencil-title text-bone/80 text-4xl md:text-6xl font-display font-bold uppercase tracking-tight">
-        MOSS // QZ-07
+      <div className="screensaver-text stencil-title flex items-center gap-3 text-bone/80 text-4xl md:text-6xl font-display font-bold uppercase tracking-tight">
+        <MossMark size={42} className="flex-shrink-0 drop-shadow-[0_0_14px_rgba(200,162,200,0.35)]" />
+        <span>MOSS // QZ-07</span>
       </div>
 
       <div className="absolute inset-0 overflow-hidden pointer-events-none">

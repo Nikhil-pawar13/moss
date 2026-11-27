@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/context/PlayerContext';
 import { useEnvironment } from '@/context/EnvironmentContext';
+import MossMark from '@/components/MossMark';
 
 interface MossLogoProps {
   isSubtitleCorrupt: boolean;
@@ -106,10 +107,16 @@ export default function MossLogo({
 
   // Sync tendril visibility if already unlocked in localStorage
   useEffect(() => {
-    if (overgrownUnlocked) {
+    if (!overgrownUnlocked) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
       setTapStage(5);
       setTendrilsVisible(true);
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [overgrownUnlocked]);
 
   // Rare (~18-26s) 160ms horizontal CRT micro-twitch (respects prefers-reduced-motion)
@@ -240,7 +247,7 @@ export default function MossLogo({
 
         {/* Compact Stencil Emblem */}
         <h1
-          className={`stencil-title relative font-display font-bold uppercase text-[28px] leading-none transition-all duration-300 ${
+          className={`stencil-title relative flex items-center justify-center gap-2 font-display font-bold uppercase text-[28px] leading-none transition-all duration-300 ${
             mutatedText
               ? 'text-blood tracking-[0.26em] drop-shadow-[-2px_0_0_rgba(180,212,156,0.65)]'
               : 'text-bone/90 tracking-[0.16em] group-hover:tracking-[0.22em] group-hover:text-moss-bright'
@@ -249,7 +256,11 @@ export default function MossLogo({
             animation: mutatedText ? undefined : 'pulse 6s ease-in-out infinite',
           }}
         >
-          {mutatedText ? 'IT GROWS' : 'MOSS'}
+          <MossMark
+            size={24}
+            className="flex-shrink-0 drop-shadow-[0_0_8px_rgba(200,162,200,0.35)]"
+          />
+          <span>{mutatedText ? 'IT GROWS' : 'MOSS'}</span>
         </h1>
 
         {/* Hover signal lock underline */}

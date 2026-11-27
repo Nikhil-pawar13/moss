@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePlayer } from '@/context/PlayerContext';
 import { useEnvironment } from '@/context/EnvironmentContext';
+import MossMark from '@/components/MossMark';
 
 interface PlayerBarProps {
   onStartClick: (e: React.MouseEvent) => void;
@@ -115,17 +116,10 @@ export default function PlayerBar({
           />
         ) : (
           <div
-            className="w-9 h-7 rounded-xs border border-moss-dim/55 bg-qz-bg hidden sm:flex flex-col items-center justify-center flex-shrink-0"
+            className="w-9 h-7 rounded-xs border border-moss-dim/55 bg-qz-bg hidden sm:flex items-center justify-center flex-shrink-0"
             title={currentTrack ? `${currentTrack.formatBadge} tape` : 'No tape'}
           >
-            <span className="font-mono text-[9px] font-bold tracking-wider text-moss-bright leading-none">
-              {currentTrack?.formatBadge || 'QZ'}
-            </span>
-            <span
-              className={`mt-1 w-4 h-0.5 rounded-full ${
-                isPlaying ? 'bg-moss-bright animate-pulse' : 'bg-moss-dim/60'
-              }`}
-            />
+            <MossMark size={18} />
           </div>
         )}
 

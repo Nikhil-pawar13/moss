@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { normalizeRoomCode, useRoom } from '@/context/RoomContext';
 import { usePlayer } from '@/context/PlayerContext';
 import { computeDaysUntilExpiry, formatRelativeAgo } from '@/lib/roomSessions';
+import MossMark from '@/components/MossMark';
 
 interface RoomJoinGateProps {
   ready: boolean;
@@ -72,8 +73,9 @@ export default function RoomJoinGate({ ready }: RoomJoinGateProps) {
       >
         <div className="moss-panel w-full max-w-md border border-amber-400/60 bg-slate-950/95 p-5 shadow-2xl font-mono">
           <div className="flex items-center justify-between border-b border-moss-dim/35 pb-2.5 mb-3">
-            <span className="text-[10px] tracking-[0.2em] text-amber-400">
-              ARCHIVE RECOVERY // {pendingResumeSession.roomCode}
+            <span className="flex items-center gap-2 text-[10px] tracking-[0.2em] text-amber-400">
+              <MossMark size={16} />
+              <span>ARCHIVE RECOVERY // {pendingResumeSession.roomCode}</span>
             </span>
             <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
           </div>
@@ -160,8 +162,9 @@ export default function RoomJoinGate({ ready }: RoomJoinGateProps) {
     >
       <div className="moss-panel w-full max-w-md border border-moss/60 bg-slate-950/95 p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-moss-dim/35 pb-2.5 mb-3">
-          <span className="text-[10px] font-mono tracking-[0.2em] text-amber-400">
-            QUARANTINE UPLINK
+          <span className="flex items-center gap-2 text-[10px] font-mono tracking-[0.2em] text-amber-400">
+            <MossMark size={16} />
+            <span>QUARANTINE UPLINK</span>
           </span>
           <span className="h-2 w-2 rounded-full bg-moss-bright animate-pulse" />
         </div>
