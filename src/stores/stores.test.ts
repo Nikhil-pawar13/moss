@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useLibraryStore } from '@/stores/libraryStore';
+import { usePlaybackClockStore } from '@/stores/playbackClockStore';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useQueueStore } from '@/stores/queueStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import type { Track } from '@/types/music';
+
+const SAMPLE_TRACK: Track = {
+  id: 1,
+  providerId: 'local',
+  externalId: null,
+  path: '/music/archangel.flac',
+  title: 'Archangel',
+  artistName: 'Burial',
+  albumTitle: 'Untrue',
+  durationMs: 238000,
+  format: 'FLAC',
+  replaygainTrackDb: -4.2,
+  lyricsPath: null,
+};
+
+describe('Zustand stores initialization and transitions', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({
+      currentTrack: null,
+      status: 'stopped',
+      volume: 1,
+      muted: false,
+      repeatMode: 'off',
+      shuffleEnabled: false,
+      nowPlayingOpen: false,
+    });
+    usePlaybackClockStore.getState().resetClock();
+    useQueueStore.getState().clear();
+    useLibraryStore.setState({
+      roots: [],
+      tracks: [],
+      searchQuery: '',
+      isLoading: false,
+      error: null,
+    });
+    useSettingsStore.setState({
+      appInfo: null,
+      settings: {},
+      ipcAvailable: false,
+      isLoading: false,
+      isSaving: false,
+      error: null,
+      lastSavedKey: null,
+    });
+  });
+
+  it('initializes playerStore cleanly and clamps volume', () => {
+    const store = usePlayerStore.getState();
+    expect(store.status).toBe('stopped');
+    expect(store.volume).toBe(1);
+    expect(store.repeatMode).toBe('off');
+    expect(store.nowPlayingOpen).toBe(false);
+
+    store.setVolume(1.5);
+    expect(usePlayerStore.getState().volume).toBe(1);
+
+    store.setVolume(-0.2);
+    expect(usePlayerStore.getState().volume).toBe(0);
+
+    store.cycleRepeatMode();
+    expect(usePlayerStore.getState().repeatMode).toBe('all');
+    store.cycleRepeatMode();
+    expect(usePlayerStore.getState().repeatMode).toBe('one');
+    store.cycleRepeatMode();
+    expect(usePlayerStore.getState().repeatMode).toBe('off');
+
+    store.toggleNowPlaying();
+    expect(usePlayerStore.getState().nowPlayingOpen).toBe(true);
+  });
+
+  it('keeps playbackClockStore isolated and normalized', () => {
+    const clock = usePlaybackClockStore.getState();
+    expect(clock.positionMs).toBe(0);
+    expect(clock.durationMs).toBe(0);
+
+    clock.setPositionMs(12345.8);
+    clock.setDurationMs(238000);
+    expect(usePlaybackClockStore.getState().positionMs).toBe(12345);
+    expect(usePlaybackClockStore.getState().durationMs).toBe(238000);
+
+    clock.setPositionMs(-50);
+    expect(usePlaybackClockStore.getState().positionMs).toBe(0);
+
+    clock.resetClock();
+    expect(usePlaybackClockStore.getState().positionMs).toBe(0);
+    expect(usePlaybackClockStore.getState().durationMs).toBe(0);
+  });
+
+  it('manages queueStore items and currentIndex safely', () => {
+    const queue = useQueueStore.getState();
+    expect(queue.items).toEqual([]);
+    expect(queue.currentIndex).toBe(-1);
+
+    queue.enqueue(SAMPLE_TRACK);
+    expect(useQueueStore.getState().items).toHaveLength(1);
+    expect(useQueueStore.getState().currentIndex).toBe(0);
+
+    queue.removeAt(0);
+    expect(useQueueStore.getState().items).toHaveLength(0);
+    expect(useQueueStore.getState().currentIndex).toBe(-1);
+  });
+
+  it('initializes libraryStore and settingsStore cleanly without Tauri runtime', async () => {
+    expect(useLibraryStore.getState().roots).toEqual([]);
+    expect(useLibraryStore.getState().tracks).toEqual([]);
+
+    await useSettingsStore.getState().hydrate();
+    expect(useSettingsStore.getState().ipcAvailable).toBe(false);
+    expect(useSettingsStore.getState().error).toBeNull();
+    expect(useSettingsStore.getState().isLoading).toBe(false);
+  });
+});

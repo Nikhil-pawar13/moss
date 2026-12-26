@@ -1,0 +1,25 @@
+:root {
+  /* Core dark-first palette */
+  --bg-base: #0A0A0C;
+  --bg-surface: #111114;
+  --bg-elevated: #1A1A20;
+  --accent-primary: #FF4E6B;
+  --accent-secondary: #FA243C;
+  --text-primary: #F2F0EC;
+  --text-muted: #8B8B95;
+
+  /* Structural borders & surfaces */
+  --border-subtle: rgba(242, 240, 236, 0.08);
+  --border-strong: rgba(242, 240, 236, 0.16);
+  --accent-soft: rgba(255, 78, 107, 0.14);
+
+  /* System font stacks (self-hosted fonts deferred to a later phase) */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell,
+    sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', 'Liberation Mono', Menlo, Consolas,
+    monospace;
+
+  /* Layout metrics */
+  --sidebar-width: 224px;
+  --player-bar-height: 76px;
+}
