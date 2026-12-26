@@ -136,6 +136,11 @@ impl Database {
         })
     }
 
+    /// Reads a boolean SQLite setting, defaulting to `false` when unset or invalid.
+    pub fn get_bool_setting(&self, key: &str) -> bool {
+        parse_bool_setting(self.get_setting(key).ok().flatten().as_deref())
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> AppResult<SettingEntry> {
         let trimmed = key.trim();
         if trimmed.is_empty() {
@@ -169,6 +174,14 @@ impl Database {
 
     pub fn get_library_roots(&self) -> AppResult<Vec<LibraryRoot>> {
         repo::library::get_library_roots(self)
+    }
+}
+
+/// Parses a persisted string flag as a boolean, defaulting to `false` when unset.
+pub fn parse_bool_setting(value: Option<&str>) -> bool {
+    match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("true" | "1" | "yes" | "on") => true,
+        _ => false,
     }
 }
 
@@ -310,5 +323,29 @@ mod tests {
         let db = Database::open_in_memory().expect("in-memory db opens");
         let err = db.set_setting("   ", "val").unwrap_err();
         assert_eq!(err.code(), "VALIDATION_ERROR");
+    }
+
+    #[test]
+    fn bool_settings_default_false_and_parse_truthy_values() {
+        assert!(!parse_bool_setting(None));
+        assert!(!parse_bool_setting(Some("")));
+        assert!(!parse_bool_setting(Some("false")));
+        assert!(!parse_bool_setting(Some("0")));
+        assert!(!parse_bool_setting(Some("no")));
+        assert!(!parse_bool_setting(Some("invalid")));
+
+        assert!(parse_bool_setting(Some("true")));
+        assert!(parse_bool_setting(Some(" TRUE ")));
+        assert!(parse_bool_setting(Some("1")));
+        assert!(parse_bool_setting(Some("yes")));
+        assert!(parse_bool_setting(Some("on")));
+
+        let db = Database::open_in_memory().expect("in-memory db opens");
+        assert!(!db.get_bool_setting("close_to_tray"));
+        assert!(!db.get_bool_setting("notifications_enabled"));
+        db.set_setting("close_to_tray", "true").unwrap();
+        assert!(db.get_bool_setting("close_to_tray"));
+        db.set_setting("close_to_tray", "false").unwrap();
+        assert!(!db.get_bool_setting("close_to_tray"));
     }
 }

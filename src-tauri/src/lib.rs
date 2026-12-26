@@ -3,10 +3,13 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod library;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod paths;
 pub mod playback;
 pub mod providers;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use audio::fft::VisualizerController;
@@ -17,7 +20,7 @@ use library::watcher::LibraryWatcher;
 use paths::AppPaths;
 use playback::service::{PlaybackService, TauriPlaybackEmitter};
 use providers::local::LocalProvider;
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 pub struct AppState {
     pub paths: AppPaths,
@@ -26,6 +29,10 @@ pub struct AppState {
     pub visualizer: Arc<VisualizerController>,
     pub scan_coordinator: Arc<ScanCoordinator>,
     pub watcher: Mutex<Option<LibraryWatcher>>,
+    pub mpris_active: Arc<AtomicBool>,
+    pub is_quitting: AtomicBool,
+    #[cfg(target_os = "linux")]
+    pub tray: Mutex<Option<linux::tray::TrayHandle>>,
 }
 
 impl AppState {
@@ -50,6 +57,10 @@ impl AppState {
             visualizer,
             scan_coordinator: Arc::new(ScanCoordinator::new()),
             watcher: Mutex::new(None),
+            mpris_active: Arc::new(AtomicBool::new(false)),
+            is_quitting: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            tray: Mutex::new(None),
         })
     }
 }
@@ -59,6 +70,16 @@ pub fn run() {
     let state = AppState::initialize().expect("failed to initialize Moss backend state");
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            #[cfg(target_os = "linux")]
+            linux::focus_main_window(app);
+            #[cfg(not(target_os = "linux"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(|app| {
@@ -72,6 +93,20 @@ pub fn run() {
                 eprintln!("[moss-playback] failed to hydrate persisted state: {err}");
             }
             state.playback.start_monitor();
+
+            #[cfg(target_os = "linux")]
+            {
+                let (desktop_emitter, tray_handle) = linux::DesktopIntegrationEmitter::new(
+                    app.handle().clone(),
+                    Arc::clone(&state.db),
+                    Arc::clone(&state.playback),
+                    Arc::clone(&state.mpris_active),
+                );
+                state.playback.add_emitter(Arc::new(desktop_emitter));
+                if let Ok(mut slot) = state.tray.lock() {
+                    *slot = tray_handle;
+                }
+            }
 
             match LibraryWatcher::new(
                 app.handle().clone(),
@@ -94,6 +129,31 @@ pub fn run() {
                 }
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let app_handle = window.app_handle();
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    let quitting = state.is_quitting.load(Ordering::Acquire);
+                    if !quitting && state.db.get_bool_setting("close_to_tray") {
+                        api.prevent_close();
+                        #[cfg(target_os = "linux")]
+                        linux::hide_main_window_to_tray(app_handle);
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            state.visualizer.stop();
+                            state.playback.persist_on_exit();
+                            let _ = window.hide();
+                        }
+                        return;
+                    }
+                    state.visualizer.stop();
+                    state.playback.persist_on_exit();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::system::get_app_info,

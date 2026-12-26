@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use tauri::State;
@@ -7,6 +8,8 @@ use crate::audio::AudioFormat;
 use crate::db::{LibraryRoot, SettingEntry};
 use crate::error::AppResult;
 use crate::AppState;
+
+pub const DEFAULT_MPRIS_BUS_NAME: &str = "org.mpris.MediaPlayer2.moss";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +23,8 @@ pub struct AppInfo {
     pub db_path: String,
     pub schema_version: i64,
     pub supported_formats: Vec<String>,
+    pub mpris_bus_name: String,
+    pub mpris_active: bool,
 }
 
 #[tauri::command]
@@ -39,6 +44,8 @@ pub fn get_app_info(state: State<'_, AppState>) -> AppResult<AppInfo> {
             .iter()
             .map(|ext| (*ext).to_string())
             .collect(),
+        mpris_bus_name: DEFAULT_MPRIS_BUS_NAME.into(),
+        mpris_active: state.mpris_active.load(Ordering::Acquire),
     })
 }
 

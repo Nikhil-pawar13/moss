@@ -68,6 +68,7 @@ pub trait PlaybackEventEmitter: Send + Sync {
     fn emit_position(&self, payload: &PlaybackPositionPayload);
     fn emit_queue(&self, payload: &PlaybackQueuePayload);
     fn emit_error(&self, payload: &PlaybackErrorPayload);
+    fn emit_seeked(&self, _position_ms: u64) {}
 }
 
 pub struct TauriPlaybackEmitter {
@@ -379,6 +380,7 @@ pub struct PlaybackService {
     queue: Mutex<QueueManager>,
     providers: Vec<Box<dyn MusicProvider + Send + Sync>>,
     emitter: Mutex<Arc<dyn PlaybackEventEmitter>>,
+    extra_emitters: Mutex<Vec<Arc<dyn PlaybackEventEmitter>>>,
     session: Mutex<PlaySessionTracker>,
     cached_position_ms: Mutex<u64>,
     cached_duration_ms: Mutex<u64>,
@@ -401,6 +403,7 @@ impl PlaybackService {
             queue: Mutex::new(QueueManager::default()),
             providers,
             emitter: Mutex::new(Arc::new(NoopPlaybackEmitter)),
+            extra_emitters: Mutex::new(Vec::new()),
             session: Mutex::new(PlaySessionTracker::default()),
             cached_position_ms: Mutex::new(0),
             cached_duration_ms: Mutex::new(0),
@@ -418,11 +421,67 @@ impl PlaybackService {
         }
     }
 
-    fn emitter(&self) -> Arc<dyn PlaybackEventEmitter> {
-        self.emitter
+    pub fn add_emitter(&self, emitter: Arc<dyn PlaybackEventEmitter>) {
+        if let Ok(mut list) = self.extra_emitters.lock() {
+            list.push(emitter);
+        }
+    }
+
+    fn all_emitters(&self) -> Vec<Arc<dyn PlaybackEventEmitter>> {
+        let mut out = Vec::with_capacity(2);
+        if let Ok(primary) = self.emitter.lock() {
+            out.push(Arc::clone(&primary));
+        }
+        if let Ok(extras) = self.extra_emitters.lock() {
+            for e in extras.iter() {
+                out.push(Arc::clone(e));
+            }
+        }
+        out
+    }
+
+    fn notify_state(&self, payload: &PlaybackStatePayload) {
+        for e in self.all_emitters() {
+            e.emit_state(payload);
+        }
+    }
+
+    fn notify_position(&self, payload: &PlaybackPositionPayload) {
+        for e in self.all_emitters() {
+            e.emit_position(payload);
+        }
+    }
+
+    fn notify_queue(&self, payload: &PlaybackQueuePayload) {
+        for e in self.all_emitters() {
+            e.emit_queue(payload);
+        }
+    }
+
+    fn notify_error(&self, payload: &PlaybackErrorPayload) {
+        for e in self.all_emitters() {
+            e.emit_error(payload);
+        }
+    }
+
+    fn notify_seeked(&self, position_ms: u64) {
+        for e in self.all_emitters() {
+            e.emit_seeked(position_ms);
+        }
+    }
+
+    pub fn can_go_next(&self) -> bool {
+        self.queue
             .lock()
-            .map(|e| Arc::clone(&e))
-            .unwrap_or_else(|_| Arc::new(NoopPlaybackEmitter))
+            .map(|q| q.next_index(false).is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn can_go_previous(&self) -> bool {
+        self.queue
+            .lock()
+            .map(|q| !q.items.is_empty())
+            .unwrap_or(false)
     }
 
     fn resolve_stream_source(&self, track: &TrackRow) -> AppResult<StreamSource> {
@@ -519,16 +578,18 @@ impl PlaybackService {
     }
 
     fn emit_state_and_position(&self) {
-        let emitter = self.emitter();
-        emitter.emit_state(&self.build_state_payload());
-        emitter.emit_position(&PlaybackPositionPayload {
+        let state = self.build_state_payload();
+        let pos = PlaybackPositionPayload {
             position_ms: self.current_position_ms(),
             duration_ms: self.current_duration_ms(),
-        });
+        };
+        self.notify_state(&state);
+        self.notify_position(&pos);
     }
 
     fn emit_queue(&self) {
-        self.emitter().emit_queue(&self.build_queue_payload());
+        let queue = self.build_queue_payload();
+        self.notify_queue(&queue);
     }
 
     pub fn snapshot(&self) -> PlaybackSnapshot {
@@ -632,7 +693,7 @@ impl PlaybackService {
                                 AudioEvent::DeviceError(msg) => {
                                     *service.cached_status.lock().unwrap() = PlaybackState::Paused;
                                     service.session.lock().unwrap().set_playing(false);
-                                    service.emitter().emit_error(&PlaybackErrorPayload {
+                                    service.notify_error(&PlaybackErrorPayload {
                                         code: "AUDIO_DEVICE_ERROR".into(),
                                         message: msg,
                                         track_id: service
@@ -645,7 +706,7 @@ impl PlaybackService {
                                     service.emit_state_and_position();
                                 }
                                 AudioEvent::DecodeError(msg) => {
-                                    service.emitter().emit_error(&PlaybackErrorPayload {
+                                    service.notify_error(&PlaybackErrorPayload {
                                         code: "AUDIO_DECODE_ERROR".into(),
                                         message: msg,
                                         track_id: service
@@ -682,7 +743,7 @@ impl PlaybackService {
                             );
                         }
 
-                        service.emitter().emit_position(&PlaybackPositionPayload {
+                        service.notify_position(&PlaybackPositionPayload {
                             position_ms: pos,
                             duration_ms: dur,
                         });
@@ -747,7 +808,7 @@ impl PlaybackService {
                     return Ok(());
                 }
                 Err(err) => {
-                    self.emitter().emit_error(&PlaybackErrorPayload {
+                    self.notify_error(&PlaybackErrorPayload {
                         code: err.code().into(),
                         message: err.to_string(),
                         track_id: Some(track.id),
@@ -839,6 +900,18 @@ impl PlaybackService {
         Ok(self.snapshot())
     }
 
+    /// Stops playback and resets position to 0 while keeping the queue loaded.
+    pub fn stop(&self) -> AppResult<PlaybackSnapshot> {
+        let _ = self.engine.lock().unwrap().stop();
+        *self.cached_position_ms.lock().unwrap() = 0;
+        *self.cached_status.lock().unwrap() = PlaybackState::Stopped;
+        self.session.lock().unwrap().set_playing(false);
+        self.persist_full();
+        self.emit_state_and_position();
+        self.notify_seeked(0);
+        Ok(self.snapshot())
+    }
+
     pub fn resume(&self) -> AppResult<PlaybackSnapshot> {
         let has_track = self.queue.lock().unwrap().current_track().is_some();
         if !has_track {
@@ -925,10 +998,11 @@ impl PlaybackService {
         let _ = self.engine.lock().unwrap().seek_ms(clamped);
         *self.cached_position_ms.lock().unwrap() = clamped;
         self.persist_full();
-        self.emitter().emit_position(&PlaybackPositionPayload {
+        self.notify_position(&PlaybackPositionPayload {
             position_ms: clamped,
             duration_ms: dur,
         });
+        self.notify_seeked(clamped);
         Ok(self.snapshot())
     }
 
@@ -937,7 +1011,7 @@ impl PlaybackService {
         self.engine.lock().unwrap().set_volume(clamped)?;
         *self.volume.lock().unwrap() = clamped;
         self.persist_full();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
@@ -949,21 +1023,21 @@ impl PlaybackService {
         };
         self.engine.lock().unwrap().set_muted(next_muted);
         self.persist_full();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
     pub fn set_shuffle(&self, enabled: bool) -> AppResult<PlaybackSnapshot> {
         self.queue.lock().unwrap().set_shuffle(enabled);
         self.persist_full();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
     pub fn set_repeat(&self, mode: RepeatMode) -> AppResult<PlaybackSnapshot> {
         self.queue.lock().unwrap().set_repeat(mode);
         self.persist_full();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
@@ -973,7 +1047,7 @@ impl PlaybackService {
         self.queue.lock().unwrap().enqueue_next(track);
         self.persist_full();
         self.emit_queue();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
@@ -983,7 +1057,7 @@ impl PlaybackService {
         self.queue.lock().unwrap().enqueue_end(track);
         self.persist_full();
         self.emit_queue();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 
@@ -1013,7 +1087,7 @@ impl PlaybackService {
         self.queue.lock().unwrap().reorder_item(from_index, to_index);
         self.persist_full();
         self.emit_queue();
-        self.emitter().emit_state(&self.build_state_payload());
+        self.notify_state(&self.build_state_payload());
         Ok(self.snapshot())
     }
 

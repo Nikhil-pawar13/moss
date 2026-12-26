@@ -80,6 +80,10 @@ export function SettingsView({ onClose }: SettingsViewProps) {
   }
 
   const settingEntries = Object.entries(settings);
+  const closeToTrayEnabled = settings.close_to_tray === 'true';
+  const notificationsEnabled = settings.notifications_enabled === 'true';
+  const mprisBusName = appInfo?.mprisBusName ?? 'org.mpris.MediaPlayer2.moss';
+  const mprisActive = appInfo?.mprisActive ?? false;
 
   return (
     <CartridgePanel
@@ -229,6 +233,81 @@ export function SettingsView({ onClose }: SettingsViewProps) {
                   {m}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Integration (MPRIS2, Tray, Notifications) */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
+            DESKTOP INTEGRATION
+          </h2>
+          <div className="mt-3 flex flex-col divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+              <div>
+                <div className="text-xs font-medium text-[var(--text-primary)]">
+                  Close to System Tray
+                </div>
+                <p className="mt-0.5 font-mono-tech text-[10px] text-[var(--text-muted)]">
+                  Keep Moss running in the system tray when closing the main window.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="toggle-close-to-tray"
+                aria-pressed={closeToTrayEnabled}
+                disabled={isSaving || !ipcAvailable}
+                onClick={() =>
+                  void updateSetting('close_to_tray', closeToTrayEnabled ? 'false' : 'true')
+                }
+                className={`pixel-btn h-7 min-w-[58px] px-3 font-pixel text-[8px] uppercase ${
+                  closeToTrayEnabled ? 'pixel-btn-active text-[var(--accent-primary)]' : ''
+                }`}
+              >
+                {closeToTrayEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
+              <div>
+                <div className="text-xs font-medium text-[var(--text-primary)]">
+                  Desktop Track Notifications
+                </div>
+                <p className="mt-0.5 font-mono-tech text-[10px] text-[var(--text-muted)]">
+                  Show notification on track change when Moss is unfocused.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="toggle-notifications"
+                aria-pressed={notificationsEnabled}
+                disabled={isSaving || !ipcAvailable}
+                onClick={() =>
+                  void updateSetting(
+                    'notifications_enabled',
+                    notificationsEnabled ? 'false' : 'true',
+                  )
+                }
+                className={`pixel-btn h-7 min-w-[58px] px-3 font-pixel text-[8px] uppercase ${
+                  notificationsEnabled ? 'pixel-btn-active text-[var(--accent-primary)]' : ''
+                }`}
+              >
+                {notificationsEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div
+              data-testid="mpris-status-row"
+              className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 font-mono-tech text-[11px]"
+            >
+              <span className="text-[var(--text-muted)]">MPRIS2 D-BUS</span>
+              <span
+                className={
+                  mprisActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+                }
+              >
+                {mprisBusName} — {mprisActive ? 'Active' : 'Unavailable'}
+              </span>
             </div>
           </div>
         </div>

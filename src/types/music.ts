@@ -131,6 +131,8 @@ export interface AppInfo {
   dbPath: string;
   schemaVersion: number;
   supportedFormats: string[];
+  mprisBusName: string;
+  mprisActive: boolean;
 }
 
 export type AppErrorCode =

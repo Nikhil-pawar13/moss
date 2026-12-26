@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { CollapseIcon, ExpandIcon } from '@/components/icons/PixelIcons';
 import { deriveStagePalette } from '@/lib/color';
-import { startVisualizer, stopVisualizer } from '@/lib/ipc';
+import { isTauriRuntime, startVisualizer, stopVisualizer } from '@/lib/ipc';
 import type { StageMode, VisualizerFrame } from '@/types/music';
 
 interface PixelRuinsStageProps {
@@ -123,8 +124,27 @@ export function PixelRuinsStage({
 
   useEffect(() => {
     const onVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    const onFocus = () => setPageVisible(true);
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    let unlistenTrayHide: (() => void) | undefined;
+    let active = true;
+    if (isTauriRuntime()) {
+      void listen('window:hidden-to-tray', () => {
+        if (active) setPageVisible(false);
+      }).then((fn) => {
+        if (active) unlistenTrayHide = fn;
+        else fn();
+      });
+    }
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      unlistenTrayHide?.();
+    };
   }, []);
 
   const shouldAnimate =
