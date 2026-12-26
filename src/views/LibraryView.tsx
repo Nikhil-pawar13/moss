@@ -1,65 +1,182 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { detectFormatBadge, formatDuration } from '@/lib/format';
+import { isTauriRuntime, toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { isTauriRuntime } from '@/lib/ipc';
 
 export function LibraryView() {
-  const roots = useLibraryStore((s) => s.roots);
+  const tracks = useLibraryStore((s) => s.tracks);
+  const searchResults = useLibraryStore((s) => s.searchResults);
   const searchQuery = useLibraryStore((s) => s.searchQuery);
   const isLoading = useLibraryStore((s) => s.isLoading);
+  const isScanning = useLibraryStore((s) => s.isScanning);
+  const scanProgress = useLibraryStore((s) => s.scanProgress);
   const error = useLibraryStore((s) => s.error);
   const setSearchQuery = useLibraryStore((s) => s.setSearchQuery);
-  const loadRoots = useLibraryStore((s) => s.loadRoots);
+  const loadTracks = useLibraryStore((s) => s.loadTracks);
+  const runSearch = useLibraryStore((s) => s.runSearch);
+  const addRoot = useLibraryStore((s) => s.addRoot);
+
+  const [isDragOver, setIsDragOver] = useState(false);
 
   useEffect(() => {
-    if (isTauriRuntime()) {
-      void loadRoots();
+    void loadTracks();
+  }, [loadTracks]);
+
+  // Debounced FTS5 search (~150ms).
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      void runSearch('');
+      return;
     }
-  }, [loadRoots]);
+
+    const timer = window.setTimeout(() => {
+      void runSearch(trimmed);
+    }, 150);
+
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, runSearch]);
+
+  // Drag-and-drop directory support via Tauri window events.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+
+    let dispose: (() => void) | undefined;
+    let active = true;
+
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          setIsDragOver(true);
+        } else if (event.payload.type === 'leave') {
+          setIsDragOver(false);
+        } else if (event.payload.type === 'drop') {
+          setIsDragOver(false);
+          for (const droppedPath of event.payload.paths) {
+            void addRoot(droppedPath);
+          }
+        }
+      })
+      .then((unlisten) => {
+        if (active) {
+          dispose = unlisten;
+        } else {
+          unlisten();
+        }
+      });
+
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  }, [addRoot]);
+
+  const displayedTracks = searchQuery.trim() ? searchResults : tracks;
 
   return (
-    <section className="mx-auto flex max-w-4xl flex-col gap-6">
+    <section
+      className={`mx-auto flex max-w-5xl flex-col gap-6 rounded-lg transition-colors ${
+        isDragOver ? 'ring-2 ring-[var(--accent-primary)] ring-offset-4 ring-offset-[var(--bg-base)]' : ''
+      }`}
+    >
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
             Library
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Local filesystem scanning (lofty / walkdir / notify) will be wired in Phase 2.
+            {displayedTracks.length} track{displayedTracks.length === 1 ? '' : 's'}
+            {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''} · Drop a folder here to
+            add it.
           </p>
         </div>
+
         <input
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search tracks (placeholder)"
-          className="w-64 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          placeholder="Search title, artist, album…"
+          aria-label="Search library"
+          className="w-72 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
         />
       </header>
 
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <div className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          Library Roots
+      {isScanning && (
+        <div className="rounded-lg border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs text-[var(--text-primary)]">
+          {scanProgress
+            ? `Scanning ${scanProgress.scanned} / ${scanProgress.total} · +${scanProgress.added} added · ${scanProgress.updated} updated · ${scanProgress.removed} removed · ${scanProgress.skipped} skipped`
+            : 'Scanning library…'}
         </div>
-        {isLoading && <p className="mt-3 text-sm text-[var(--text-muted)]">Loading roots…</p>}
-        {error && <p className="mt-3 text-sm text-[var(--accent-primary)]">{error}</p>}
-        {!isLoading && !error && roots.length === 0 && (
-          <p className="mt-3 text-sm text-[var(--text-muted)]">
-            No library roots configured yet.
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
+        >
+          {error}
+        </div>
+      )}
+
+      <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_64px] items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+          <span aria-hidden="true" />
+          <span>Title</span>
+          <span>Artist</span>
+          <span>Album</span>
+          <span>Format</span>
+          <span className="text-right">Time</span>
+        </div>
+
+        {isLoading && displayedTracks.length === 0 ? (
+          <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
+        ) : displayedTracks.length === 0 ? (
+          <p className="p-10 text-center text-sm text-[var(--text-muted)]">
+            {searchQuery.trim()
+              ? 'No matching tracks found.'
+              : 'No tracks indexed yet. Drop a music folder here or add one in Settings.'}
           </p>
-        )}
-        {roots.length > 0 && (
-          <ul className="mt-3 flex flex-col gap-2">
-            {roots.map((root) => (
-              <li
-                key={root.id}
-                className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-[var(--font-mono)] text-xs"
-              >
-                <span className="truncate">{root.path}</span>
-                <span className="text-[var(--text-muted)]">
-                  {root.enabled ? 'enabled' : 'disabled'}
-                </span>
-              </li>
-            ))}
+        ) : (
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {displayedTracks.map((track) => {
+              const thumb = toAssetUrl(track.artworkThumbPath);
+              const badge = detectFormatBadge(track.format ?? track.path);
+              return (
+                <li
+                  key={track.id}
+                  className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_64px] items-center gap-3 px-4 py-2 hover:bg-[var(--bg-elevated)]"
+                >
+                  <div
+                    className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[9px] text-[var(--text-muted)]"
+                    style={
+                      !thumb && track.dominantHex
+                        ? { backgroundColor: `${track.dominantHex}22` }
+                        : undefined
+                    }
+                  >
+                    {thumb ? (
+                      <img src={thumb} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <span>{badge ?? '--'}</span>
+                    )}
+                  </div>
+                  <span className="truncate text-sm text-[var(--text-primary)]">{track.title}</span>
+                  <span className="truncate text-xs text-[var(--text-muted)]">
+                    {track.artistName ?? 'Unknown Artist'}
+                  </span>
+                  <span className="truncate text-xs text-[var(--text-muted)]">
+                    {track.albumTitle ?? '—'}
+                  </span>
+                  <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
+                    {badge ?? '—'}
+                  </span>
+                  <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
+                    {formatDuration(track.durationMs / 1000)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

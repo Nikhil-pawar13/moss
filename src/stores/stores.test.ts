@@ -8,16 +8,30 @@ import type { Track } from '@/types/music';
 
 const SAMPLE_TRACK: Track = {
   id: 1,
+  libraryRootId: 1,
   providerId: 'local',
   externalId: null,
   path: '/music/archangel.flac',
   title: 'Archangel',
+  artistId: 1,
   artistName: 'Burial',
+  albumId: 1,
   albumTitle: 'Untrue',
+  trackNumber: 1,
+  discNumber: 1,
+  year: 2007,
+  genre: 'Electronic',
   durationMs: 238000,
-  format: 'FLAC',
+  sampleRate: 44100,
+  bitrateKbps: 900,
+  format: 'flac',
+  artworkThumbPath: null,
+  artworkLargePath: null,
+  dominantHex: null,
+  accentHex: null,
   replaygainTrackDb: -4.2,
   lyricsPath: null,
+  createdAt: 0,
 };
 
 describe('Zustand stores initialization and transitions', () => {

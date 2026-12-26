@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { open } from '@tauri-apps/plugin-dialog';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 export function SettingsView() {
@@ -12,12 +14,35 @@ export function SettingsView() {
   const hydrate = useSettingsStore((s) => s.hydrate);
   const updateSetting = useSettingsStore((s) => s.updateSetting);
 
+  const roots = useLibraryStore((s) => s.roots);
+  const isScanning = useLibraryStore((s) => s.isScanning);
+  const scanProgress = useLibraryStore((s) => s.scanProgress);
+  const lastScanSummary = useLibraryStore((s) => s.lastScanSummary);
+  const libraryError = useLibraryStore((s) => s.error);
+  const loadRoots = useLibraryStore((s) => s.loadRoots);
+  const addRoot = useLibraryStore((s) => s.addRoot);
+  const removeRoot = useLibraryStore((s) => s.removeRoot);
+  const triggerScan = useLibraryStore((s) => s.triggerScan);
+
   const [settingKey, setSettingKey] = useState('startup_view');
   const [settingValue, setSettingValue] = useState('home');
 
   useEffect(() => {
     void hydrate();
-  }, [hydrate]);
+    void loadRoots();
+  }, [hydrate, loadRoots]);
+
+  async function handleAddFolder() {
+    if (!ipcAvailable) return;
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: 'Select Music Folder',
+    });
+    if (typeof selected === 'string' && selected.trim()) {
+      await addRoot(selected);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,12 +62,15 @@ export function SettingsView() {
             Settings
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            End-to-end verification for Tauri IPC (`get_app_info`, `get_settings`, `set_setting`).
+            Library folders, XDG paths, and persisted SQLite preferences.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => void hydrate()}
+          onClick={() => {
+            void hydrate();
+            void loadRoots();
+          }}
           disabled={isLoading || !ipcAvailable}
           className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)] disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -52,18 +80,101 @@ export function SettingsView() {
 
       {!ipcAvailable && (
         <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-muted)]">
-          Running outside the Tauri desktop runtime. Launch via <code className="font-[var(--font-mono)] text-[var(--text-primary)]">cargo tauri dev</code> to test live Rust ↔ SQLite IPC.
+          Running outside the Tauri desktop runtime. Launch via{' '}
+          <code className="font-[var(--font-mono)] text-[var(--text-primary)]">
+            npm run tauri dev
+          </code>{' '}
+          to test live Rust ↔ SQLite IPC.
         </div>
       )}
 
-      {error && (
+      {(error || libraryError) && (
         <div
           role="alert"
           className="rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-soft)] p-4 text-sm text-[var(--text-primary)]"
         >
-          {error}
+          {error ?? libraryError}
         </div>
       )}
+
+      {/* Music Library Folders */}
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Music Library Folders
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Watched automatically for MP3, WAV, and FLAC changes (1.5s debounce).
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void triggerScan()}
+              disabled={!ipcAvailable || isScanning || roots.length === 0}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isScanning ? 'Scanning…' : 'Rescan Library'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleAddFolder()}
+              disabled={!ipcAvailable}
+              className="rounded-md bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Add Music Folder
+            </button>
+          </div>
+        </div>
+
+        {isScanning && (
+          <div className="mt-4 rounded border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-primary)]">
+            {scanProgress
+              ? `Scanning ${scanProgress.scanned} / ${scanProgress.total} · +${scanProgress.added} added · ${scanProgress.updated} updated · ${scanProgress.removed} removed · ${scanProgress.skipped} skipped`
+              : 'Starting incremental scan…'}
+          </div>
+        )}
+
+        {!isScanning && lastScanSummary && (
+          <div className="mt-4 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
+            Last scan: +{lastScanSummary.added} added · {lastScanSummary.updated} updated ·{' '}
+            {lastScanSummary.removed} removed · {lastScanSummary.skipped} skipped (
+            {lastScanSummary.durationMs}ms)
+          </div>
+        )}
+
+        <div className="mt-4">
+          {roots.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">No library folders added yet.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {roots.map((root) => (
+                <li
+                  key={root.id}
+                  className="flex items-center justify-between gap-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-[var(--font-mono)] text-xs text-[var(--text-primary)]">
+                      {root.path}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {root.trackCount} track{root.trackCount === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void removeRoot(root.id)}
+                    className="rounded border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
 
       {/* App Info from Rust backend */}
       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
@@ -150,7 +261,11 @@ export function SettingsView() {
 
         {lastSavedKey && (
           <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Saved <code className="font-[var(--font-mono)] text-[var(--text-primary)]">{lastSavedKey}</code> to SQLite.
+            Saved{' '}
+            <code className="font-[var(--font-mono)] text-[var(--text-primary)]">
+              {lastSavedKey}
+            </code>{' '}
+            to SQLite.
           </p>
         )}
 

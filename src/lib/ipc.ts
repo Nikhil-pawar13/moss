@@ -1,11 +1,19 @@
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
+  AlbumSummary,
   AppErrorCode,
   AppErrorPayload,
   AppInfo,
+  ArtistSummary,
   LibraryRoot,
+  LibraryStats,
+  ScanProgress,
+  ScanSummary,
   SettingEntry,
   SettingsMap,
+  Track,
+  TrackQuery,
 } from '@/types/music';
 
 const VALID_ERROR_CODES: ReadonlySet<string> = new Set<AppErrorCode>([
@@ -13,8 +21,13 @@ const VALID_ERROR_CODES: ReadonlySet<string> = new Set<AppErrorCode>([
   'DB_ERROR',
   'PATH_ERROR',
   'VALIDATION_ERROR',
+  'NOT_FOUND',
   'NOT_IMPLEMENTED',
   'STATE_ERROR',
+  'SCAN_IN_PROGRESS',
+  'METADATA_ERROR',
+  'ARTWORK_ERROR',
+  'WATCHER_ERROR',
   'SERIALIZATION_ERROR',
   'IPC_UNAVAILABLE',
   'UNKNOWN_ERROR',
@@ -39,6 +52,11 @@ export function isTauriRuntime(): boolean {
     typeof window !== 'undefined' &&
     typeof (window as TauriWindow).__TAURI_INTERNALS__ !== 'undefined'
   );
+}
+
+export function toAssetUrl(path: string | null | undefined): string | null {
+  if (!path || !isTauriRuntime()) return null;
+  return convertFileSrc(path);
 }
 
 function isAppErrorPayload(value: unknown): value is AppErrorPayload {
@@ -92,4 +110,63 @@ export function setSetting(key: string, value: string): Promise<SettingEntry> {
 
 export function getLibraryRoots(): Promise<LibraryRoot[]> {
   return callCommand<LibraryRoot[]>('get_library_roots');
+}
+
+export function addLibraryRoot(path: string): Promise<LibraryRoot> {
+  return callCommand<LibraryRoot, { path: string }>('add_library_root', { path });
+}
+
+export function removeLibraryRoot(id: number): Promise<void> {
+  return callCommand<void, { id: number }>('remove_library_root', { id });
+}
+
+export function scanLibrary(): Promise<void> {
+  return callCommand<void>('scan_library');
+}
+
+export function getTracks(query?: TrackQuery): Promise<Track[]> {
+  return callCommand<Track[], { query?: TrackQuery }>('get_tracks', { query });
+}
+
+export function getAlbums(): Promise<AlbumSummary[]> {
+  return callCommand<AlbumSummary[]>('get_albums');
+}
+
+export function getAlbumTracks(albumId: number): Promise<Track[]> {
+  return callCommand<Track[], { albumId: number }>('get_album_tracks', { albumId });
+}
+
+export function getArtists(): Promise<ArtistSummary[]> {
+  return callCommand<ArtistSummary[]>('get_artists');
+}
+
+export function getArtistTracks(artistId: number): Promise<Track[]> {
+  return callCommand<Track[], { artistId: number }>('get_artist_tracks', { artistId });
+}
+
+export function searchLibrary(query: string): Promise<Track[]> {
+  return callCommand<Track[], { query: string }>('search_library', { query });
+}
+
+export function getLibraryStats(): Promise<LibraryStats> {
+  return callCommand<LibraryStats>('get_library_stats');
+}
+
+export async function onLibraryScanProgress(
+  handler: (progress: ScanProgress) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ScanProgress>('library:scan-progress', (event) => handler(event.payload));
+}
+
+export async function onLibraryScanComplete(
+  handler: (summary: ScanSummary) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ScanSummary>('library:scan-complete', (event) => handler(event.payload));
+}
+
+export async function onLibraryUpdated(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<unknown>('library:updated', () => handler());
 }

@@ -7,12 +7,14 @@ use crate::error::{AppError, AppResult};
 
 pub const APP_DIR_NAME: &str = "moss";
 pub const DB_FILE_NAME: &str = "moss.db";
+pub const ARTWORK_DIR_NAME: &str = "artwork";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppPaths {
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub config_dir: PathBuf,
+    pub artwork_dir: PathBuf,
     pub db_path: PathBuf,
 }
 
@@ -34,12 +36,14 @@ impl AppPaths {
         let data_dir = data_base.join(APP_DIR_NAME);
         let cache_dir = cache_base.join(APP_DIR_NAME);
         let config_dir = config_base.join(APP_DIR_NAME);
+        let artwork_dir = cache_dir.join(ARTWORK_DIR_NAME);
         let db_path = data_dir.join(DB_FILE_NAME);
 
         Self {
             data_dir,
             cache_dir,
             config_dir,
+            artwork_dir,
             db_path,
         }
     }
@@ -47,6 +51,7 @@ impl AppPaths {
     pub fn ensure_dirs(&self) -> AppResult<()> {
         fs::create_dir_all(&self.data_dir)?;
         fs::create_dir_all(&self.cache_dir)?;
+        fs::create_dir_all(&self.artwork_dir)?;
         fs::create_dir_all(&self.config_dir)?;
         Ok(())
     }
@@ -67,6 +72,10 @@ mod tests {
         assert_eq!(paths.data_dir, PathBuf::from("/tmp/xdg/data/moss"));
         assert_eq!(paths.cache_dir, PathBuf::from("/tmp/xdg/cache/moss"));
         assert_eq!(paths.config_dir, PathBuf::from("/tmp/xdg/config/moss"));
+        assert_eq!(
+            paths.artwork_dir,
+            PathBuf::from("/tmp/xdg/cache/moss/artwork")
+        );
         assert_eq!(paths.db_path, PathBuf::from("/tmp/xdg/data/moss/moss.db"));
     }
 
@@ -76,6 +85,7 @@ mod tests {
         assert!(paths.data_dir.ends_with(APP_DIR_NAME));
         assert!(paths.cache_dir.ends_with(APP_DIR_NAME));
         assert!(paths.config_dir.ends_with(APP_DIR_NAME));
+        assert_eq!(paths.artwork_dir, paths.cache_dir.join(ARTWORK_DIR_NAME));
         assert_eq!(paths.db_path, paths.data_dir.join(DB_FILE_NAME));
     }
 }

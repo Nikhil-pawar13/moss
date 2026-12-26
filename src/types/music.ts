@@ -15,16 +15,68 @@ export type PlaybackStatus = 'stopped' | 'loading' | 'playing' | 'paused';
 
 export interface Track {
   id: number;
+  libraryRootId: number | null;
   providerId: string;
   externalId: string | null;
   path: string;
   title: string;
+  artistId: number | null;
   artistName: string | null;
+  albumId: number | null;
   albumTitle: string | null;
+  trackNumber: number | null;
+  discNumber: number | null;
+  year: number | null;
+  genre: string | null;
   durationMs: number;
-  format: AudioFormatBadge | null;
+  sampleRate: number | null;
+  bitrateKbps: number | null;
+  format: string | null;
+  artworkThumbPath: string | null;
+  artworkLargePath: string | null;
+  dominantHex: string | null;
+  accentHex: string | null;
   replaygainTrackDb: number | null;
   lyricsPath: string | null;
+  createdAt: number;
+}
+
+export interface TrackQuery {
+  sortBy?: 'title' | 'artist' | 'album' | 'duration' | 'year' | 'added';
+  sortDir?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+export interface AlbumSummary {
+  id: number;
+  title: string;
+  artistId: number | null;
+  artistName: string | null;
+  year: number | null;
+  trackCount: number;
+  totalDurationMs: number;
+  artworkThumbPath: string | null;
+  artworkLargePath: string | null;
+  dominantHex: string | null;
+  accentHex: string | null;
+  createdAt: number;
+}
+
+export interface ArtistSummary {
+  id: number;
+  name: string;
+  albumCount: number;
+  trackCount: number;
+  artworkThumbPath: string | null;
+  dominantHex: string | null;
+}
+
+export interface LibraryStats {
+  trackCount: number;
+  albumCount: number;
+  artistCount: number;
+  rootCount: number;
 }
 
 export interface LibraryRoot {
@@ -32,8 +84,29 @@ export interface LibraryRoot {
   path: string;
   label: string | null;
   enabled: boolean;
+  trackCount: number;
   lastScannedAt: number | null;
   createdAt: number;
+}
+
+export interface ScanProgress {
+  scanned: number;
+  total: number;
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: number;
+}
+
+export interface ScanSummary {
+  rootsScanned: number;
+  scanned: number;
+  total: number;
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: number;
+  durationMs: number;
 }
 
 export interface SettingEntry {
@@ -61,8 +134,13 @@ export type AppErrorCode =
   | 'DB_ERROR'
   | 'PATH_ERROR'
   | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
   | 'NOT_IMPLEMENTED'
   | 'STATE_ERROR'
+  | 'SCAN_IN_PROGRESS'
+  | 'METADATA_ERROR'
+  | 'ARTWORK_ERROR'
+  | 'WATCHER_ERROR'
   | 'SERIALIZATION_ERROR'
   | 'IPC_UNAVAILABLE'
   | 'UNKNOWN_ERROR';

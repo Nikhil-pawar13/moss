@@ -1,4 +1,5 @@
 pub mod migrations;
+pub mod repo;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,6 +25,7 @@ pub struct LibraryRoot {
     pub path: String,
     pub label: Option<String>,
     pub enabled: bool,
+    pub track_count: i64,
     pub last_scanned_at: Option<i64>,
     pub created_at: i64,
 }
@@ -62,58 +64,76 @@ impl Database {
         })
     }
 
-    fn lock(&self) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
-        self.conn
+    pub(crate) fn with_conn<T, F>(&self, f: F) -> AppResult<T>
+    where
+        F: FnOnce(&Connection) -> AppResult<T>,
+    {
+        let conn = self
+            .conn
             .lock()
-            .map_err(|_| AppError::State("Database mutex poisoned".into()))
+            .map_err(|_| AppError::State("Database mutex poisoned".into()))?;
+        f(&conn)
+    }
+
+    pub(crate) fn with_conn_mut<T, F>(&self, f: F) -> AppResult<T>
+    where
+        F: FnOnce(&mut Connection) -> AppResult<T>,
+    {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| AppError::State("Database mutex poisoned".into()))?;
+        f(&mut conn)
     }
 
     pub fn schema_version(&self) -> AppResult<i64> {
-        let conn = self.lock()?;
-        migrations::current_schema_version(&conn)
+        self.with_conn(|conn| migrations::current_schema_version(conn))
     }
 
     pub fn run_migrations(&self) -> AppResult<usize> {
-        let mut conn = self.lock()?;
-        migrations::run_migrations(&mut conn)
+        self.with_conn_mut(|conn| migrations::run_migrations(conn))
     }
 
     pub fn journal_mode(&self) -> AppResult<String> {
-        let conn = self.lock()?;
-        let mode: String = conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?;
-        Ok(mode)
+        self.with_conn(|conn| {
+            let mode: String = conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?;
+            Ok(mode)
+        })
     }
 
     pub fn foreign_keys_enabled(&self) -> AppResult<bool> {
-        let conn = self.lock()?;
-        let enabled: i64 = conn.query_row("PRAGMA foreign_keys;", [], |row| row.get(0))?;
-        Ok(enabled == 1)
+        self.with_conn(|conn| {
+            let enabled: i64 = conn.query_row("PRAGMA foreign_keys;", [], |row| row.get(0))?;
+            Ok(enabled == 1)
+        })
     }
 
     pub fn get_settings(&self) -> AppResult<BTreeMap<String, String>> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare("SELECT key, value FROM settings ORDER BY key ASC")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare("SELECT key, value FROM settings ORDER BY key ASC")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
 
-        let mut map = BTreeMap::new();
-        for row in rows {
-            let (key, value) = row?;
-            map.insert(key, value);
-        }
-        Ok(map)
+            let mut map = BTreeMap::new();
+            for row in rows {
+                let (key, value) = row?;
+                map.insert(key, value);
+            }
+            Ok(map)
+        })
     }
 
     pub fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
-        let mut rows = stmt.query([key])?;
-        if let Some(row) = rows.next()? {
-            Ok(Some(row.get(0)?))
-        } else {
-            Ok(None)
-        }
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+            let mut rows = stmt.query([key])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some(row.get(0)?))
+            } else {
+                Ok(None)
+            }
+        })
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> AppResult<SettingEntry> {
@@ -122,54 +142,33 @@ impl Database {
             return Err(AppError::Validation("Setting key cannot be empty".into()));
         }
 
-        let conn = self.lock()?;
-        conn.execute(
-            "INSERT INTO settings (key, value, updated_at)
-             VALUES (?1, ?2, unixepoch())
-             ON CONFLICT(key) DO UPDATE SET
-                 value = excluded.value,
-                 updated_at = unixepoch()",
-            params![trimmed, value],
-        )?;
+        self.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at)
+                 VALUES (?1, ?2, unixepoch())
+                 ON CONFLICT(key) DO UPDATE SET
+                     value = excluded.value,
+                     updated_at = unixepoch()",
+                params![trimmed, value],
+            )?;
 
-        let entry = conn.query_row(
-            "SELECT key, value, updated_at FROM settings WHERE key = ?1",
-            [trimmed],
-            |row| {
-                Ok(SettingEntry {
-                    key: row.get(0)?,
-                    value: row.get(1)?,
-                    updated_at: row.get(2)?,
-                })
-            },
-        )?;
-        Ok(entry)
+            let entry = conn.query_row(
+                "SELECT key, value, updated_at FROM settings WHERE key = ?1",
+                [trimmed],
+                |row| {
+                    Ok(SettingEntry {
+                        key: row.get(0)?,
+                        value: row.get(1)?,
+                        updated_at: row.get(2)?,
+                    })
+                },
+            )?;
+            Ok(entry)
+        })
     }
 
     pub fn get_library_roots(&self) -> AppResult<Vec<LibraryRoot>> {
-        let conn = self.lock()?;
-        let mut stmt = conn.prepare(
-            "SELECT id, path, label, enabled, last_scanned_at, created_at
-             FROM library_roots
-             ORDER BY created_at ASC, id ASC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            let enabled_int: i64 = row.get(3)?;
-            Ok(LibraryRoot {
-                id: row.get(0)?,
-                path: row.get(1)?,
-                label: row.get(2)?,
-                enabled: enabled_int == 1,
-                last_scanned_at: row.get(4)?,
-                created_at: row.get(5)?,
-            })
-        })?;
-
-        let mut roots = Vec::new();
-        for row in rows {
-            roots.push(row?);
-        }
-        Ok(roots)
+        repo::library::get_library_roots(self)
     }
 }
 
@@ -191,13 +190,13 @@ mod tests {
     #[test]
     fn migrations_are_idempotent_and_create_expected_tables() {
         let db = Database::open_in_memory().expect("in-memory db opens");
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
         assert!(db.foreign_keys_enabled().unwrap());
 
         // Re-running migrations should apply 0 new migrations.
         let applied_again = db.run_migrations().expect("re-running migrations succeeds");
         assert_eq!(applied_again, 0);
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
 
         let expected_tables = [
             "library_roots",
@@ -215,65 +214,61 @@ mod tests {
             "settings",
         ];
 
-        let conn = db.lock().unwrap();
-        for table in expected_tables {
-            let exists: bool = conn
-                .query_row(
+        db.with_conn(|conn| {
+            for table in expected_tables {
+                let exists: bool = conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
                     [table],
                     |row| row.get(0),
-                )
-                .unwrap();
-            assert!(exists, "expected table '{table}' to exist");
-        }
+                )?;
+                assert!(exists, "expected table '{table}' to exist");
+            }
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
     fn tracks_table_includes_future_proof_columns_and_syncs_fts() {
         let db = Database::open_in_memory().expect("in-memory db opens");
-        let conn = db.lock().unwrap();
+        db.with_conn(|conn| {
+            conn.execute("INSERT INTO artists (name) VALUES ('Burial')", [])?;
+            conn.execute(
+                "INSERT INTO albums (title, album_artist_id) VALUES ('Untrue', 1)",
+                [],
+            )?;
+            conn.execute(
+                "INSERT INTO tracks (path, title, artist_id, album_id, format, replaygain_track_db, lyrics_path)
+                 VALUES ('/music/archangel.flac', 'Archangel', 1, 1, 'flac', -4.2, NULL)",
+                [],
+            )?;
 
-        conn.execute("INSERT INTO artists (name) VALUES ('Burial')", [])
-            .unwrap();
-        conn.execute(
-            "INSERT INTO albums (title, album_artist_id) VALUES ('Untrue', 1)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO tracks (path, title, artist_id, album_id, format, replaygain_track_db, lyrics_path)
-             VALUES ('/music/archangel.flac', 'Archangel', 1, 1, 'flac', -4.2, NULL)",
-            [],
-        )
-        .unwrap();
-
-        let (provider_id, external_id, replaygain, lyrics): (
-            String,
-            Option<String>,
-            Option<f64>,
-            Option<String>,
-        ) = conn
-            .query_row(
+            let (provider_id, external_id, replaygain, lyrics): (
+                String,
+                Option<String>,
+                Option<f64>,
+                Option<String>,
+            ) = conn.query_row(
                 "SELECT provider_id, external_id, replaygain_track_db, lyrics_path
                  FROM tracks WHERE id = 1",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
+            )?;
 
-        assert_eq!(provider_id, "local");
-        assert_eq!(external_id, None);
-        assert_eq!(replaygain, Some(-4.2));
-        assert_eq!(lyrics, None);
+            assert_eq!(provider_id, "local");
+            assert_eq!(external_id, None);
+            assert_eq!(replaygain, Some(-4.2));
+            assert_eq!(lyrics, None);
 
-        let fts_hits: i64 = conn
-            .query_row(
+            let fts_hits: i64 = conn.query_row(
                 "SELECT COUNT(*) FROM tracks_fts WHERE tracks_fts MATCH 'Archangel'",
                 [],
                 |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(fts_hits, 1);
+            )?;
+            assert_eq!(fts_hits, 1);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
