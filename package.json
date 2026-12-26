@@ -13,6 +13,9 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@fontsource/jetbrains-mono": "^6.0.0",
+    "@fontsource/silkscreen": "^6.0.0",
+    "@fontsource/space-grotesk": "^6.0.0",
     "@tanstack/react-virtual": "^3.15.4",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",

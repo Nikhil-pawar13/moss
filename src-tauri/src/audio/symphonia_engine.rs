@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::units::Time;
 
+use crate::audio::fft::VisualizerController;
 use crate::audio::pipeline::{normalize_channels, perceptual_gain, AudioResampler};
 use crate::audio::{AudioEngine, AudioEvent, AudioFormat, PlaybackState};
 use crate::error::{AppError, AppResult};
@@ -27,8 +28,8 @@ use crate::providers::StreamSource;
 /// Ring buffer holds ~0.75s of interleaved stereo float audio (safe cushion against ALSA/PipeWire jitter).
 const RING_BUFFER_SECONDS_NUM: usize = 3;
 const RING_BUFFER_SECONDS_DEN: usize = 4;
-/// Mono PCM visualizer tap ring buffer capacity (Phase 5 FFT consumer hook).
-const PCM_TAP_CAPACITY: usize = 4096;
+/// Mono PCM visualizer tap ring buffer pushed directly from the `cpal` output callback.
+const PCM_TAP_CAPACITY: usize = 8192;
 
 enum EngineCommand {
     Load {
@@ -50,14 +51,15 @@ struct SharedAudioState {
     state: AtomicU8,
     volume_bits: AtomicU32,
     muted: AtomicBool,
-    playing_flag: AtomicBool,
+    playing_flag: Arc<AtomicBool>,
     clear_ringbuf: AtomicBool,
     consumed_frames: AtomicU64,
     seek_base_ms: AtomicU64,
-    output_sample_rate: AtomicU32,
+    output_sample_rate: Arc<AtomicU32>,
     output_channels: AtomicU16,
     duration_ms: AtomicU64,
     tap_enabled: Arc<AtomicBool>,
+    tap_cons_slot: Arc<Mutex<Option<HeapCons<f32>>>>,
 }
 
 impl SharedAudioState {
@@ -66,14 +68,15 @@ impl SharedAudioState {
             state: AtomicU8::new(PlaybackState::Stopped.as_u8()),
             volume_bits: AtomicU32::new(1.0_f32.to_bits()),
             muted: AtomicBool::new(false),
-            playing_flag: AtomicBool::new(false),
+            playing_flag: Arc::new(AtomicBool::new(false)),
             clear_ringbuf: AtomicBool::new(false),
             consumed_frames: AtomicU64::new(0),
             seek_base_ms: AtomicU64::new(0),
-            output_sample_rate: AtomicU32::new(48_000),
+            output_sample_rate: Arc::new(AtomicU32::new(48_000)),
             output_channels: AtomicU16::new(2),
             duration_ms: AtomicU64::new(0),
             tap_enabled: Arc::new(AtomicBool::new(false)),
+            tap_cons_slot: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -225,10 +228,12 @@ fn seek_track(track: &mut OpenedTrack, target_ms: u64) -> AppResult<u64> {
     Ok(actual_ms)
 }
 
-/// Real-time audio callback helpers: ZERO allocations, ZERO mutexes, ZERO I/O.
+/// Real-time audio callback: ZERO allocations, ZERO mutexes, ZERO I/O.
+/// Pushes mono-mixed output directly into the lock-free visualizer tap ONLY when `tap_enabled` is true.
 fn fill_output_slice(
     out: &mut [f32],
     cons: &mut HeapCons<f32>,
+    tap_prod: &mut HeapProd<f32>,
     shared: &SharedAudioState,
     channels: usize,
 ) {
@@ -256,6 +261,18 @@ fn fill_output_slice(
     if (gain - 1.0).abs() > f32::EPSILON {
         for sample in &mut out[..read] {
             *sample *= gain;
+        }
+    }
+
+    // Output-synced visualizer tap: single atomic load when disabled.
+    if shared.tap_enabled.load(Ordering::Relaxed) && channels > 0 && read > 0 {
+        for frame in out[..read].chunks_exact(channels) {
+            let mono = if channels == 2 {
+                (frame[0] + frame[1]) * 0.5
+            } else {
+                frame.iter().copied().sum::<f32>() / channels as f32
+            };
+            let _ = tap_prod.try_push(mono);
         }
     }
 
@@ -298,6 +315,13 @@ fn open_output_stream(
     let rb = HeapRb::<f32>::new(ring_capacity.max(8192));
     let (prod, mut cons) = rb.split();
 
+    // Fresh lock-free mono PCM tap channel bound directly to this output callback.
+    let tap_rb = HeapRb::<f32>::new(PCM_TAP_CAPACITY);
+    let (mut tap_prod, tap_cons) = tap_rb.split();
+    if let Ok(mut slot) = shared.tap_cons_slot.lock() {
+        *slot = Some(tap_cons);
+    }
+
     let err_tx = event_tx;
     let err_shared = Arc::clone(&shared);
     let err_fn = move |err: cpal::StreamError| {
@@ -309,7 +333,9 @@ fn open_output_stream(
     let stream = match sample_format {
         SampleFormat::F32 => device.build_output_stream(
             &config,
-            move |data: &mut [f32], _| fill_output_slice(data, &mut cons, &shared, channels),
+            move |data: &mut [f32], _| {
+                fill_output_slice(data, &mut cons, &mut tap_prod, &shared, channels)
+            },
             err_fn,
             None,
         ),
@@ -320,11 +346,16 @@ fn open_output_stream(
                 move |data: &mut [i16], _| {
                     let needed = data.len();
                     if needed > scratch.len() {
-                        // Fallback silent frames only if backend requests unexpectedly large chunk.
                         data.fill(0);
                         return;
                     }
-                    fill_output_slice(&mut scratch[..needed], &mut cons, &shared, channels);
+                    fill_output_slice(
+                        &mut scratch[..needed],
+                        &mut cons,
+                        &mut tap_prod,
+                        &shared,
+                        channels,
+                    );
                     for (dst, src) in data.iter_mut().zip(&scratch[..needed]) {
                         *dst = (src.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                     }
@@ -343,7 +374,13 @@ fn open_output_stream(
                         data.fill(u16::MAX / 2);
                         return;
                     }
-                    fill_output_slice(&mut scratch[..needed], &mut cons, &shared, channels);
+                    fill_output_slice(
+                        &mut scratch[..needed],
+                        &mut cons,
+                        &mut tap_prod,
+                        &shared,
+                        channels,
+                    );
                     for (dst, src) in data.iter_mut().zip(&scratch[..needed]) {
                         *dst = (((src.clamp(-1.0, 1.0) + 1.0) * 0.5) * u16::MAX as f32) as u16;
                     }
@@ -367,26 +404,10 @@ fn open_output_stream(
     Ok((stream, prod, sample_rate, channels))
 }
 
-fn push_mono_tap(
-    tap_enabled: &AtomicBool,
-    tap_prod: &mut HeapProd<f32>,
-    interleaved: &[f32],
-    channels: usize,
-) {
-    if !tap_enabled.load(Ordering::Relaxed) || channels == 0 || interleaved.is_empty() {
-        return;
-    }
-    for frame in interleaved.chunks_exact(channels) {
-        let mono = frame.iter().copied().sum::<f32>() / channels as f32;
-        let _ = tap_prod.try_push(mono);
-    }
-}
-
 fn run_engine_thread(
     cmd_rx: Receiver<EngineCommand>,
     event_tx: Sender<AudioEvent>,
     shared: Arc<SharedAudioState>,
-    mut tap_prod: HeapProd<f32>,
 ) {
     let mut output_stream: Option<Stream> = None;
     let mut ring_prod: Option<HeapProd<f32>> = None;
@@ -413,7 +434,6 @@ fn run_engine_thread(
     };
 
     loop {
-        // Handle all pending commands immediately without blocking when playing.
         let timeout = if shared.state.load(Ordering::Acquire) == PlaybackState::Playing.as_u8() {
             Duration::from_millis(8)
         } else {
@@ -431,15 +451,17 @@ fn run_engine_thread(
                 shared.consumed_frames.store(0, Ordering::Release);
                 ended_notified = false;
 
-                if let Err(err) =
-                    ensure_output(&mut output_stream, &mut ring_prod, &mut out_rate, &mut out_channels)
-                {
+                if let Err(err) = ensure_output(
+                    &mut output_stream,
+                    &mut ring_prod,
+                    &mut out_rate,
+                    &mut out_channels,
+                ) {
                     if auto_play {
                         shared.set_state(PlaybackState::Paused);
                         let _ = reply.send(Err(err));
                         continue;
                     }
-                    // Allow hydrating track metadata paused even if output device is temporarily absent.
                     eprintln!("[moss-audio] output device unavailable during paused hydrate: {err}");
                 }
 
@@ -474,16 +496,18 @@ fn run_engine_thread(
                 }
             }
             Ok(EngineCommand::Play { reply }) => {
-                if let Err(err) =
-                    ensure_output(&mut output_stream, &mut ring_prod, &mut out_rate, &mut out_channels)
-                {
+                if let Err(err) = ensure_output(
+                    &mut output_stream,
+                    &mut ring_prod,
+                    &mut out_rate,
+                    &mut out_channels,
+                ) {
                     shared.set_state(PlaybackState::Paused);
                     let _ = reply.send(Err(err));
                     continue;
                 }
                 if let Some(stream) = output_stream.as_ref() {
                     if let Err(err) = stream.play() {
-                        // Drop broken stream so next play re-opens default device cleanly.
                         output_stream = None;
                         ring_prod = None;
                         shared.set_state(PlaybackState::Paused);
@@ -493,7 +517,6 @@ fn run_engine_thread(
                         continue;
                     }
                 }
-                // Re-open track resampler if output rate changed on device reconnect.
                 if let Some(path) = current_path.clone() {
                     if current_track.is_none() {
                         let resume_ms = shared.position_ms();
@@ -552,7 +575,6 @@ fn run_engine_thread(
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
         }
 
-        // Fill ring buffer while playing.
         if shared.state.load(Ordering::Acquire) != PlaybackState::Playing.as_u8() {
             continue;
         }
@@ -561,18 +583,11 @@ fn run_engine_thread(
             continue;
         };
 
-        // Drain any leftover decoded samples first.
         while track.pending_offset < track.pending_out.len() {
             let written = prod.push_slice(&track.pending_out[track.pending_offset..]);
             if written == 0 {
                 break;
             }
-            push_mono_tap(
-                &shared.tap_enabled,
-                &mut tap_prod,
-                &track.pending_out[track.pending_offset..track.pending_offset + written],
-                out_channels,
-            );
             track.pending_offset += written;
         }
 
@@ -582,7 +597,6 @@ fn run_engine_thread(
         track.pending_out.clear();
         track.pending_offset = 0;
 
-        // Decode more packets until the ring buffer is comfortably full or EOF.
         let mut packets_this_tick = 0usize;
         while prod.vacant_len() > 2048 && !track.eof_reached && packets_this_tick < 16 {
             packets_this_tick += 1;
@@ -596,12 +610,6 @@ fn run_engine_thread(
                     if let Ok(flushed) = track.resampler.flush() {
                         if !flushed.is_empty() {
                             let written = prod.push_slice(&flushed);
-                            push_mono_tap(
-                                &shared.tap_enabled,
-                                &mut tap_prod,
-                                &flushed[..written],
-                                out_channels,
-                            );
                             if written < flushed.len() {
                                 track.pending_out = flushed;
                                 track.pending_offset = written;
@@ -652,12 +660,6 @@ fn run_engine_thread(
 
             if !resampled.is_empty() {
                 let written = prod.push_slice(&resampled);
-                push_mono_tap(
-                    &shared.tap_enabled,
-                    &mut tap_prod,
-                    &resampled[..written],
-                    out_channels,
-                );
                 if written < resampled.len() {
                     track.pending_out = resampled;
                     track.pending_offset = written;
@@ -666,7 +668,6 @@ fn run_engine_thread(
             }
         }
 
-        // Notify end-of-track once decoder reached EOF and ring buffer drained.
         if track.eof_reached && track.pending_offset >= track.pending_out.len() && prod.is_empty() {
             if !ended_notified {
                 ended_notified = true;
@@ -682,8 +683,7 @@ pub struct SymphoniaEngine {
     cmd_tx: Sender<EngineCommand>,
     event_rx: Option<Receiver<AudioEvent>>,
     shared: Arc<SharedAudioState>,
-    /// Consumer side reserved for Phase 5 FFT visualizer hook.
-    _tap_cons: Option<HeapCons<f32>>,
+    visualizer: Arc<VisualizerController>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -692,22 +692,30 @@ impl SymphoniaEngine {
         let (cmd_tx, cmd_rx) = unbounded();
         let (event_tx, event_rx) = unbounded();
         let shared = Arc::new(SharedAudioState::new());
-        let tap_rb = HeapRb::<f32>::new(PCM_TAP_CAPACITY);
-        let (tap_prod, tap_cons) = tap_rb.split();
+        let visualizer = Arc::new(VisualizerController::new(
+            Arc::clone(&shared.tap_enabled),
+            Arc::clone(&shared.playing_flag),
+            Arc::clone(&shared.output_sample_rate),
+            Arc::clone(&shared.tap_cons_slot),
+        ));
 
         let thread_shared = Arc::clone(&shared);
         let worker = thread::Builder::new()
             .name("moss-audio-engine".into())
-            .spawn(move || run_engine_thread(cmd_rx, event_tx, thread_shared, tap_prod))
+            .spawn(move || run_engine_thread(cmd_rx, event_tx, thread_shared))
             .expect("failed to spawn Moss audio engine thread");
 
         Self {
             cmd_tx,
             event_rx: Some(event_rx),
             shared,
-            _tap_cons: Some(tap_cons),
+            visualizer,
             worker: Some(worker),
         }
+    }
+
+    pub fn visualizer_controller(&self) -> Arc<VisualizerController> {
+        Arc::clone(&self.visualizer)
     }
 }
 
@@ -719,6 +727,7 @@ impl Default for SymphoniaEngine {
 
 impl Drop for SymphoniaEngine {
     fn drop(&mut self) {
+        self.visualizer.stop();
         let _ = self.cmd_tx.send(EngineCommand::Shutdown);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();

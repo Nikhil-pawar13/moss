@@ -120,10 +120,10 @@ export function TrackContextMenu({
       ref={menuRef}
       role="menu"
       aria-label={`Actions for ${track.title}`}
-      className="fixed z-50 w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5 shadow-2xl"
+      className="fixed z-50 w-56 border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1.5"
       style={{ left: position.left, top: position.top }}
     >
-      <div className="mb-1 truncate border-b border-[var(--border-subtle)] px-2.5 pb-1.5 pt-1 text-[11px] font-medium text-[var(--text-muted)]">
+      <div className="mb-1 truncate border-b border-[var(--border-subtle)] px-2.5 pb-1.5 pt-1 font-mono-tech text-[10px] uppercase text-[var(--text-muted)]">
         {track.title}
       </div>
 

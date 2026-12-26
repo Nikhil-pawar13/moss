@@ -108,18 +108,21 @@ export function PlaylistsView({ onGoToAlbum, onGoToArtist }: PlaylistsViewProps)
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-6">
       <header className="border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+        <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+          COLLECTION // CURATED
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
           Playlists
         </h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Create, reorder, and organize local playlists.
+        <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
+          Create, reorder, and organize local playlists
         </p>
       </header>
 
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
+          className="rounded-none border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
         >
           {error}
         </div>
@@ -130,7 +133,7 @@ export function PlaylistsView({ onGoToAlbum, onGoToArtist }: PlaylistsViewProps)
         <div className="flex flex-col gap-4">
           <form
             onSubmit={(e) => void handleCreate(e)}
-            className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
+            className="flex flex-col gap-2 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4"
           >
             <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
               New Playlist
@@ -162,7 +165,7 @@ export function PlaylistsView({ onGoToAlbum, onGoToArtist }: PlaylistsViewProps)
 
           <div className="flex flex-col gap-1.5">
             {playlists.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-center text-xs text-[var(--text-muted)]">
+              <p className="rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-center text-xs text-[var(--text-muted)]">
                 No playlists yet.
               </p>
             ) : (
@@ -177,7 +180,7 @@ export function PlaylistsView({ onGoToAlbum, onGoToArtist }: PlaylistsViewProps)
                       setConfirmDeleteId(null);
                       void selectPlaylist(pl.id);
                     }}
-                    className={`flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-colors ${
+                    className={`flex w-full items-center gap-3 rounded-none border p-2.5 text-left transition-colors ${
                       isActive
                         ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
                         : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)]'
@@ -203,12 +206,12 @@ export function PlaylistsView({ onGoToAlbum, onGoToArtist }: PlaylistsViewProps)
         {/* Right detail view */}
         <div className="min-w-0">
           {!activePlaylist ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-12 text-center text-sm text-[var(--text-muted)]">
+            <div className="rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-12 text-center text-sm text-[var(--text-muted)]">
               Select a playlist to view or reorder tracks.
             </div>
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
                 <div className="min-w-0 flex-1">
                   {editing ? (
                     <form onSubmit={(e) => void handleRename(e)} className="flex flex-col gap-2">

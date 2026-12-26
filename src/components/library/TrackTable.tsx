@@ -4,6 +4,15 @@ import {
   TrackContextMenu,
   type TrackContextMenuTarget,
 } from '@/components/common/TrackContextMenu';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CloseIcon,
+  DiscIcon,
+  HeartFilledIcon,
+  HeartOutlineIcon,
+  MoreIcon,
+} from '@/components/icons/PixelIcons';
 import { detectFormatBadge, formatDuration } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
 import { useFavouritesStore } from '@/stores/favouritesStore';
@@ -49,6 +58,7 @@ export function VirtualizedTrackTable({
   const [menuTarget, setMenuTarget] = useState<TrackContextMenuTarget | null>(null);
 
   const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
+  const status = usePlayerStore((s) => s.status);
   const playContextList = usePlayerStore((s) => s.playContextList);
   const favouriteIds = useFavouritesStore((s) => s.favouriteIds);
   const toggleFavourite = useFavouritesStore((s) => s.toggleFavourite);
@@ -88,20 +98,22 @@ export function VirtualizedTrackTable({
 
   function renderSortIndicator(col: SortColumn) {
     if (!onSort || sortBy !== col) return null;
-    return <span className="ml-1 text-[var(--accent-primary)]">{sortDir === 'desc' ? '▾' : '▴'}</span>;
+    return (
+      <span className="ml-1 text-[var(--accent-primary)]">{sortDir === 'desc' ? '▾' : '▴'}</span>
+    );
   }
 
   const headerButtonClass =
-    'text-left uppercase tracking-wider text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]';
+    'text-left font-pixel text-[9px] uppercase text-[var(--text-muted)] hover:text-[var(--text-primary)]';
 
   const hasPlaylistControls = onMoveItem !== undefined || onRemovePlaylistItem !== undefined;
 
   return (
     <>
-      <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      <div className="overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         {/* Table header */}
         <div
-          className={`grid items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] ${
+          className={`grid items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-2.5 font-pixel text-[9px] uppercase text-[var(--text-muted)] ${
             hasPlaylistControls
               ? 'grid-cols-[36px_minmax(0,2fr)_minmax(0,1.1fr)_56px_36px_54px_86px_32px]'
               : 'grid-cols-[36px_minmax(0,2fr)_minmax(0,1.1fr)_56px_36px_54px_32px]'
@@ -132,9 +144,9 @@ export function VirtualizedTrackTable({
               <span>Album</span>
             )}
           </div>
-          <span>Fmt</span>
-          <span className="text-center" aria-label="Favourite">
-            ♥
+          <span>FMT</span>
+          <span className="flex justify-center" aria-label="Favourite">
+            <HeartOutlineIcon size={12} />
           </span>
           <div className="text-right">
             {onSort ? (
@@ -145,7 +157,7 @@ export function VirtualizedTrackTable({
               <span>Time</span>
             )}
           </div>
-          {hasPlaylistControls && <span className="text-center">Order</span>}
+          {hasPlaylistControls && <span className="text-center">ORD</span>}
           <span aria-hidden="true" />
         </div>
 
@@ -180,9 +192,32 @@ export function VirtualizedTrackTable({
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
-                    <span className="tabular-nums text-center font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                      {showTrackNumbers ? track.trackNumber ?? idx + 1 : idx + 1}
-                    </span>
+                    {isCurrent && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 top-0 w-[2px] bg-[var(--accent-primary)]"
+                      />
+                    )}
+
+                    <div className="flex justify-center">
+                      {isCurrent ? (
+                        <span
+                          aria-label={status === 'playing' ? 'Currently playing' : 'Paused'}
+                          className={`moss-eq-pip ${status === 'playing' ? '' : 'paused'}`}
+                        >
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                      ) : (
+                        <span className="font-mono-tech text-xs text-[var(--text-muted)]">
+                          {String(showTrackNumbers ? track.trackNumber ?? idx + 1 : idx + 1).padStart(
+                            2,
+                            '0',
+                          )}
+                        </span>
+                      )}
+                    </div>
 
                     <button
                       type="button"
@@ -190,7 +225,7 @@ export function VirtualizedTrackTable({
                       className="flex min-w-0 items-center gap-3 text-left"
                     >
                       <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[9px] text-[var(--text-muted)]"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                         style={
                           !thumb && track.dominantHex
                             ? { backgroundColor: `${track.dominantHex}22` }
@@ -200,7 +235,7 @@ export function VirtualizedTrackTable({
                         {thumb ? (
                           <img src={thumb} alt="" className="h-full w-full object-cover" />
                         ) : (
-                          <span>{badge ?? '--'}</span>
+                          <DiscIcon size={15} />
                         )}
                       </div>
                       <div className="min-w-0">
@@ -213,17 +248,17 @@ export function VirtualizedTrackTable({
                         >
                           {track.title}
                         </div>
-                        <div className="truncate text-xs text-[var(--text-muted)]">
+                        <div className="truncate text-xs text-[var(--text-secondary)]">
                           {track.artistName ?? 'Unknown Artist'}
                         </div>
                       </div>
                     </button>
 
-                    <span className="truncate text-xs text-[var(--text-muted)]">
+                    <span className="truncate text-xs text-[var(--text-secondary)]">
                       {track.albumTitle ?? '—'}
                     </span>
 
-                    <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
+                    <span className="w-fit border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1.5 py-0.5 font-pixel text-[8px] uppercase text-[var(--text-secondary)]">
                       {badge ?? '—'}
                     </span>
 
@@ -236,16 +271,16 @@ export function VirtualizedTrackTable({
                           : `Add ${track.title} to favourites`
                       }
                       aria-pressed={isFav}
-                      className={`flex h-7 w-7 items-center justify-center rounded text-sm transition-colors hover:bg-[var(--bg-surface)] ${
+                      className={`flex h-7 w-7 items-center justify-center transition-colors hover:bg-[var(--bg-surface)] ${
                         isFav
                           ? 'text-[var(--accent-primary)]'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      {isFav ? '♥' : '♡'}
+                      {isFav ? <HeartFilledIcon size={13} /> : <HeartOutlineIcon size={13} />}
                     </button>
 
-                    <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
+                    <span className="font-mono-tech text-right text-xs text-[var(--text-muted)]">
                       {formatDuration(track.durationMs / 1000)}
                     </span>
 
@@ -258,18 +293,18 @@ export function VirtualizedTrackTable({
                               onClick={() => onMoveItem(idx, idx - 1)}
                               disabled={idx === 0}
                               aria-label={`Move ${track.title} up`}
-                              className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                              className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-25"
                             >
-                              ↑
+                              <ArrowUpIcon size={11} />
                             </button>
                             <button
                               type="button"
                               onClick={() => onMoveItem(idx, idx + 1)}
                               disabled={idx === tracks.length - 1}
                               aria-label={`Move ${track.title} down`}
-                              className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-30"
+                              className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-25"
                             >
-                              ↓
+                              <ArrowDownIcon size={11} />
                             </button>
                           </>
                         )}
@@ -278,9 +313,9 @@ export function VirtualizedTrackTable({
                             type="button"
                             onClick={() => onRemovePlaylistItem(playlistPos)}
                             aria-label={`Remove ${track.title} from playlist`}
-                            className="rounded border border-[var(--border-subtle)] px-1 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
+                            className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
                           >
-                            ×
+                            <CloseIcon size={10} />
                           </button>
                         )}
                       </div>
@@ -290,9 +325,9 @@ export function VirtualizedTrackTable({
                       type="button"
                       onClick={(e) => openContextMenu(e, track, idx)}
                       aria-label={`More actions for ${track.title}`}
-                      className="flex h-7 w-7 items-center justify-center rounded text-xs text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                      className="flex h-7 w-7 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                     >
-                      ···
+                      <MoreIcon size={14} />
                     </button>
                   </div>
                 );

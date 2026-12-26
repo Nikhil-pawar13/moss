@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AlbumSummary,
@@ -23,6 +23,7 @@ import type {
   SettingsMap,
   Track,
   TrackQuery,
+  VisualizerFrame,
 } from '@/types/music';
 
 const VALID_ERROR_CODES: ReadonlySet<string> = new Set<AppErrorCode>([
@@ -374,4 +375,20 @@ export function getMostPlayed(limit?: number): Promise<MostPlayedTrack[]> {
 
 export function clearPlayHistory(): Promise<number> {
   return callCommand<number>('clear_play_history');
+}
+
+// --- Phase 5: Optional Real-Time Visualizer IPC ---
+
+export async function startVisualizer(
+  onFrame: (frame: VisualizerFrame) => void,
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const channel = new Channel<VisualizerFrame>();
+  channel.onmessage = onFrame;
+  await invoke('start_visualizer', { onFrame: channel });
+}
+
+export async function stopVisualizer(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke('stop_visualizer');
 }

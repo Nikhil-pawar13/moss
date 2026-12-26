@@ -46,9 +46,12 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
   return (
     <section className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-1.5 border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Home</h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          Local-first music library overview — MP3, WAV, and FLAC.
+        <div className="font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+          MOSS // OVERVIEW
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Home</h1>
+        <p className="font-mono-tech text-xs text-[var(--text-secondary)]">
+          Local-first music library · MP3 · WAV · FLAC
         </p>
       </header>
 
@@ -56,12 +59,10 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
         <button
           type="button"
           onClick={() => onNavigate('library')}
-          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+          className="pixel-reticle border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
         >
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-            Tracks
-          </div>
-          <div className="tabular-nums mt-2 text-2xl font-semibold text-[var(--text-primary)]">
+          <div className="font-pixel text-[9px] uppercase text-[var(--text-muted)]">TRACKS</div>
+          <div className="font-mono-tech mt-2 text-2xl font-semibold text-[var(--text-primary)]">
             {stats.trackCount}
           </div>
         </button>
@@ -69,12 +70,10 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
         <button
           type="button"
           onClick={() => onNavigate('albums')}
-          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+          className="pixel-reticle border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
         >
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-            Albums
-          </div>
-          <div className="tabular-nums mt-2 text-2xl font-semibold text-[var(--text-primary)]">
+          <div className="font-pixel text-[9px] uppercase text-[var(--text-muted)]">ALBUMS</div>
+          <div className="font-mono-tech mt-2 text-2xl font-semibold text-[var(--text-primary)]">
             {stats.albumCount}
           </div>
         </button>
@@ -82,19 +81,17 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
         <button
           type="button"
           onClick={() => onNavigate('artists')}
-          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+          className="pixel-reticle border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
         >
-          <div className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-            Artists
-          </div>
-          <div className="tabular-nums mt-2 text-2xl font-semibold text-[var(--text-primary)]">
+          <div className="font-pixel text-[9px] uppercase text-[var(--text-muted)]">ARTISTS</div>
+          <div className="font-mono-tech mt-2 text-2xl font-semibold text-[var(--text-primary)]">
             {stats.artistCount}
           </div>
         </button>
       </div>
 
       {isEmpty ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-12 text-center">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-12 text-center">
           <h2 className="text-base font-medium text-[var(--text-primary)]">
             Your library is empty
           </h2>
@@ -105,7 +102,7 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
           <button
             type="button"
             onClick={() => onNavigate('settings')}
-            className="mt-2 rounded-md bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-secondary)]"
+            className="mt-2 rounded-none bg-[var(--accent-primary)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-secondary)]"
           >
             Add Music Folder in Settings
           </button>
@@ -125,7 +122,7 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
                       key={album.id}
                       type="button"
                       onClick={() => (onGoToAlbum ? onGoToAlbum(album.id) : onNavigate('albums'))}
-                      className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                      className="flex flex-col gap-2 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
                     >
                       <div
                         className="flex aspect-square w-full items-center justify-center overflow-hidden rounded bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]"
@@ -166,11 +163,11 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
                 Recently Played
               </h2>
               {recentlyPlayed.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                <div className="rounded-none border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
                   Tracks appear here once you listen for 30s (or half a short track).
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <div className="overflow-hidden rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   {recentlyPlayed.map((track, idx) => {
                     const isCurrent = track.id === currentTrackId;
                     const ids = recentlyPlayed.map((t) => t.id);
@@ -218,11 +215,11 @@ export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProp
                 Most Played
               </h2>
               {mostPlayed.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                <div className="rounded-none border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
                   Play counts will aggregate here as you listen.
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                <div className="overflow-hidden rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                   {mostPlayed.map((entry, idx) => {
                     const track = entry.track;
                     const isCurrent = track.id === currentTrackId;

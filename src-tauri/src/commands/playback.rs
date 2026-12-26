@@ -1,9 +1,21 @@
+use tauri::ipc::Channel;
 use tauri::State;
 
+use crate::audio::fft::VisualizerFrame;
 use crate::db::repo::playback::RepeatMode;
 use crate::error::AppResult;
 use crate::playback::service::PlaybackSnapshot;
 use crate::AppState;
+
+#[tauri::command]
+pub fn start_visualizer(state: State<'_, AppState>, on_frame: Channel<VisualizerFrame>) {
+    state.visualizer.start(on_frame);
+}
+
+#[tauri::command]
+pub fn stop_visualizer(state: State<'_, AppState>) {
+    state.visualizer.stop();
+}
 
 #[tauri::command]
 pub fn get_playback_snapshot(state: State<'_, AppState>) -> PlaybackSnapshot {

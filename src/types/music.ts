@@ -209,3 +209,11 @@ export interface MostPlayedTrack {
 
 export type SortColumn = 'title' | 'artist' | 'album' | 'duration' | 'added';
 export type SortDirection = 'asc' | 'desc';
+
+export type VisualizerMode = 'bars' | 'wave' | 'matrix';
+
+export interface VisualizerFrame {
+  bands: number[];
+  peaks: number[];
+  waveform: number[];
+}

@@ -5,6 +5,7 @@ import { useFavouritesStore } from '@/stores/favouritesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { usePlaylistStore } from '@/stores/playlistStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { AlbumsView } from '@/views/AlbumsView';
 import { ArtistsView } from '@/views/ArtistsView';
 import { FavouritesView } from '@/views/FavouritesView';
@@ -26,6 +27,7 @@ export function App() {
   const subscribePlaybackEvents = usePlayerStore((s) => s.subscribeToEvents);
   const loadFavouriteIds = useFavouritesStore((s) => s.loadIds);
   const loadPlaylists = usePlaylistStore((s) => s.loadPlaylists);
+  const hydrateSettings = useSettingsStore((s) => s.hydrate);
 
   const handleFocusSearch = useCallback(() => {
     setActiveRoute('library');
@@ -62,13 +64,22 @@ export function App() {
     void hydratePlayback();
     void loadFavouriteIds();
     void loadPlaylists();
+    void hydrateSettings();
 
     return () => {
       active = false;
       disposeLibrary?.();
       disposePlayback?.();
     };
-  }, [subscribeLibraryEvents, subscribePlaybackEvents, refreshAll, hydratePlayback, loadFavouriteIds, loadPlaylists]);
+  }, [
+    subscribeLibraryEvents,
+    subscribePlaybackEvents,
+    refreshAll,
+    hydratePlayback,
+    loadFavouriteIds,
+    loadPlaylists,
+    hydrateSettings,
+  ]);
 
   function renderView() {
     switch (activeRoute) {
@@ -118,7 +129,12 @@ export function App() {
   }
 
   return (
-    <AppShell activeRoute={activeRoute} onSelectRoute={setActiveRoute}>
+    <AppShell
+      activeRoute={activeRoute}
+      onSelectRoute={setActiveRoute}
+      onGoToAlbum={handleGoToAlbum}
+      onGoToArtist={handleGoToArtist}
+    >
       {renderView()}
     </AppShell>
   );

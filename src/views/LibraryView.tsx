@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { SearchIcon } from '@/components/icons/PixelIcons';
 import { VirtualizedTrackTable } from '@/components/library/TrackTable';
 import { isTauriRuntime } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -104,7 +105,7 @@ export function LibraryView({
 
   return (
     <section
-      className={`mx-auto flex max-w-5xl flex-col gap-5 rounded-lg transition-colors ${
+      className={`mx-auto flex max-w-5xl flex-col gap-5 rounded-none transition-colors ${
         isDragOver
           ? 'ring-2 ring-[var(--accent-primary)] ring-offset-4 ring-offset-[var(--bg-base)]'
           : ''
@@ -112,13 +113,15 @@ export function LibraryView({
     >
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+          <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+            LOCAL // AUDIO
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
             Library
           </h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
+          <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
             {displayedTracks.length} track{displayedTracks.length === 1 ? '' : 's'}
-            {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''} · Drop a folder here to
-            add it.
+            {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ''} · Drop a folder to add
           </p>
         </div>
 
@@ -127,7 +130,7 @@ export function LibraryView({
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortColumn)}
             aria-label="Sort library by"
-            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+            className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-tech text-[11px] uppercase text-[var(--text-primary)]"
           >
             <option value="title">Sort: Title</option>
             <option value="artist">Sort: Artist</option>
@@ -140,25 +143,31 @@ export function LibraryView({
             type="button"
             onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
             aria-label={`Sort direction ${sortDir}`}
-            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-[var(--font-mono)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-tech text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             {sortDir === 'asc' ? 'ASC ↑' : 'DESC ↓'}
           </button>
 
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search (Ctrl+K)…"
-            aria-label="Search library"
-            className="w-60 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-          />
+          <div className="relative flex items-center">
+            <SearchIcon
+              size={13}
+              className="pointer-events-none absolute left-2.5 text-[var(--text-muted)]"
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search (Ctrl+K)"
+              aria-label="Search library"
+              className="w-60 border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+            />
+          </div>
         </div>
       </header>
 
       {isScanning && (
-        <div className="rounded-lg border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs text-[var(--text-primary)]">
+        <div className="rounded-none border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-4 py-2.5 text-xs text-[var(--text-primary)]">
           {scanProgress
             ? `Scanning ${scanProgress.scanned} / ${scanProgress.total} · +${scanProgress.added} added · ${scanProgress.updated} updated · ${scanProgress.removed} removed · ${scanProgress.skipped} skipped`
             : 'Scanning library…'}
@@ -168,7 +177,7 @@ export function LibraryView({
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
+          className="rounded-none border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
         >
           {error}
         </div>

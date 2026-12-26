@@ -32,11 +32,14 @@ export function FavouritesView({ onGoToAlbum, onGoToArtist }: FavouritesViewProp
     <section className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+          <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+            COLLECTION // LIKED
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
             Favourites
           </h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            {favouriteTracks.length} liked track{favouriteTracks.length === 1 ? '' : 's'}.
+          <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
+            {favouriteTracks.length} liked track{favouriteTracks.length === 1 ? '' : 's'}
           </p>
         </div>
 
@@ -45,7 +48,7 @@ export function FavouritesView({ onGoToAlbum, onGoToArtist }: FavouritesViewProp
             type="button"
             onClick={() => void handlePlayAll(false)}
             disabled={favouriteTracks.length === 0}
-            className="rounded bg-[var(--accent-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--accent-secondary)] disabled:opacity-40"
+            className="bg-[var(--accent-primary)] px-3.5 py-1.5 font-mono-tech text-[11px] font-medium uppercase text-[var(--text-primary)] hover:bg-[var(--accent-secondary)] disabled:opacity-40"
           >
             Play All
           </button>
@@ -53,7 +56,7 @@ export function FavouritesView({ onGoToAlbum, onGoToArtist }: FavouritesViewProp
             type="button"
             onClick={() => void handlePlayAll(true)}
             disabled={favouriteTracks.length === 0}
-            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
+            className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1.5 font-mono-tech text-[11px] uppercase text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             Shuffle All
           </button>
@@ -63,7 +66,7 @@ export function FavouritesView({ onGoToAlbum, onGoToArtist }: FavouritesViewProp
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
+          className="rounded-none border border-[var(--accent-secondary)] bg-[var(--accent-soft)] px-4 py-3 text-xs text-[var(--text-primary)]"
         >
           {error}
         </div>

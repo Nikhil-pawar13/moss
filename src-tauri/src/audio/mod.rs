@@ -1,3 +1,4 @@
+pub mod fft;
 pub mod pipeline;
 pub mod symphonia_engine;
 

@@ -9,6 +9,7 @@ pub mod providers;
 
 use std::sync::{Arc, Mutex};
 
+use audio::fft::VisualizerController;
 use audio::symphonia_engine::SymphoniaEngine;
 use db::Database;
 use library::scanner::ScanCoordinator;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub paths: AppPaths,
     pub db: Arc<Database>,
     pub playback: Arc<PlaybackService>,
+    pub visualizer: Arc<VisualizerController>,
     pub scan_coordinator: Arc<ScanCoordinator>,
     pub watcher: Mutex<Option<LibraryWatcher>>,
 }
@@ -31,15 +33,21 @@ impl AppState {
         let paths = AppPaths::resolve()?;
         paths.ensure_dirs()?;
         let db = Arc::new(Database::open(&paths.db_path)?);
-        let engine = Box::new(SymphoniaEngine::new());
+        let engine = SymphoniaEngine::new();
+        let visualizer = engine.visualizer_controller();
         let providers: Vec<Box<dyn providers::MusicProvider + Send + Sync>> =
             vec![Box::new(LocalProvider::new())];
-        let playback = Arc::new(PlaybackService::new(Arc::clone(&db), engine, providers));
+        let playback = Arc::new(PlaybackService::new(
+            Arc::clone(&db),
+            Box::new(engine),
+            providers,
+        ));
 
         Ok(Self {
             paths,
             db,
             playback,
+            visualizer,
             scan_coordinator: Arc::new(ScanCoordinator::new()),
             watcher: Mutex::new(None),
         })
@@ -120,6 +128,8 @@ pub fn run() {
             commands::playback::remove_queue_item,
             commands::playback::reorder_queue,
             commands::playback::clear_queue,
+            commands::playback::start_visualizer,
+            commands::playback::stop_visualizer,
             commands::playlists::list_playlists,
             commands::playlists::get_playlist_tracks,
             commands::playlists::create_playlist,
@@ -141,6 +151,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.visualizer.stop();
                 state.playback.persist_on_exit();
             }
         }

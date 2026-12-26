@@ -93,18 +93,21 @@ export function ArtistsView({
   return (
     <section className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+        <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+          COLLECTION // ROSTER
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
           Artists
         </h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          {artists.length} artist{artists.length === 1 ? '' : 's'} indexed.
+        <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
+          {artists.length} artist{artists.length === 1 ? '' : 's'} indexed
         </p>
       </header>
 
       {isLoading && artists.length === 0 ? (
         <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading artists…</p>
       ) : artists.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
+        <div className="rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
           No artists indexed yet.
         </div>
       ) : (
@@ -116,10 +119,10 @@ export function ArtistsView({
                 <button
                   type="button"
                   onClick={() => void handleSelectArtist(artist)}
-                  className="flex w-full items-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                  className="flex w-full items-center gap-3 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:bg-[var(--bg-elevated)]"
                 >
                   <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-xs text-[var(--text-muted)]"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-none border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-xs text-[var(--text-muted)]"
                     style={
                       !thumb && artist.dominantHex
                         ? { backgroundColor: `${artist.dominantHex}26` }

@@ -70,7 +70,7 @@ export function AlbumsView({
 
         <header className="flex items-end gap-5 border-b border-[var(--border-subtle)] pb-6">
           <div
-            className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] font-[var(--font-mono)] text-xs text-[var(--text-muted)]"
+            className="flex h-36 w-36 shrink-0 items-center justify-center overflow-hidden rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] font-[var(--font-mono)] text-xs text-[var(--text-muted)]"
             style={
               !heroArt && selectedAlbum.dominantHex
                 ? { backgroundColor: `${selectedAlbum.dominantHex}26` }
@@ -118,16 +118,19 @@ export function AlbumsView({
   return (
     <section className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="border-b border-[var(--border-subtle)] pb-5">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Albums</h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          {albums.length} album{albums.length === 1 ? '' : 's'} indexed.
+        <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
+          COLLECTION // DISCS
+        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">Albums</h1>
+        <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
+          {albums.length} album{albums.length === 1 ? '' : 's'} indexed
         </p>
       </header>
 
       {isLoading && albums.length === 0 ? (
         <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading albums…</p>
       ) : albums.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
+        <div className="rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
           No albums indexed yet.
         </div>
       ) : (
@@ -139,10 +142,10 @@ export function AlbumsView({
                 key={album.id}
                 type="button"
                 onClick={() => void handleSelectAlbum(album)}
-                className="flex flex-col gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                className="pixel-reticle flex flex-col gap-2.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
               >
                 <div
-                  className="flex aspect-square w-full items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]"
+                  className="flex aspect-square w-full items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-pixel text-[9px] text-[var(--text-muted)]"
                   style={
                     !thumb && album.dominantHex
                       ? { backgroundColor: `${album.dominantHex}26` }

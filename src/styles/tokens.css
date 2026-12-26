@@ -1,25 +1,42 @@
 :root {
-  /* Core dark-first palette */
+  /* Core obsidian surfaces */
   --bg-base: #0A0A0C;
   --bg-surface: #111114;
-  --bg-elevated: #1A1A20;
+  --bg-elevated: #19191F;
+  --bg-hover: #222228;
+
+  /* Crisp hairline borders */
+  --border-subtle: #2A2A33;
+  --border-strong: #3A3A46;
+
+  /* Typography colors */
+  --text-primary: #F2F0EC;
+  --text-secondary: #9A9AA6;
+  --text-muted: #646470;
+
+  /* Signature Moss accents */
   --accent-primary: #FF4E6B;
   --accent-secondary: #FA243C;
-  --text-primary: #F2F0EC;
-  --text-muted: #8B8B95;
+  --accent-soft: rgba(255, 78, 107, 0.12);
 
-  /* Structural borders & surfaces */
-  --border-subtle: rgba(242, 240, 236, 0.08);
-  --border-strong: rgba(242, 240, 236, 0.16);
-  --accent-soft: rgba(255, 78, 107, 0.14);
+  /* Restrained retro-Apple brand micro-bar (used solely in sidebar wordmark) */
+  --stripe-green: #61BB46;
+  --stripe-yellow: #FDB827;
+  --stripe-orange: #F5821F;
+  --stripe-red: #FA243C;
+  --stripe-pink: #FF4E6B;
+  --stripe-blue: #009DDC;
 
-  /* System font stacks (self-hosted fonts deferred to a later phase) */
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Ubuntu, Cantarell,
-    sans-serif;
-  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', 'Liberation Mono', Menlo, Consolas,
-    monospace;
+  /* Self-hosted offline font families */
+  --font-sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Liberation Mono', Menlo, monospace;
+  --font-pixel: 'Silkscreen', ui-monospace, monospace;
+
+  /* Sharp architectural radii */
+  --radius-none: 0px;
+  --radius-xs: 2px;
 
   /* Layout metrics */
-  --sidebar-width: 224px;
+  --sidebar-width: 228px;
   --player-bar-height: 76px;
 }
