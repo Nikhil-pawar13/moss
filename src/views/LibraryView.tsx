@@ -1,12 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { detectFormatBadge, formatDuration } from '@/lib/format';
-import { isTauriRuntime, toAssetUrl } from '@/lib/ipc';
+import { VirtualizedTrackTable } from '@/components/library/TrackTable';
+import { isTauriRuntime } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { usePlayerStore } from '@/stores/playerStore';
-import { useQueueStore } from '@/stores/queueStore';
+import type { SortColumn, SortDirection } from '@/types/music';
 
-export function LibraryView() {
+interface LibraryViewProps {
+  searchFocusTick?: number;
+  onGoToAlbum?: (albumId: number) => void;
+  onGoToArtist?: (artistId: number) => void;
+}
+
+export function LibraryView({
+  searchFocusTick = 0,
+  onGoToAlbum,
+  onGoToArtist,
+}: LibraryViewProps) {
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const tracks = useLibraryStore((s) => s.tracks);
   const searchResults = useLibraryStore((s) => s.searchResults);
   const searchQuery = useLibraryStore((s) => s.searchQuery);
@@ -19,16 +29,21 @@ export function LibraryView() {
   const runSearch = useLibraryStore((s) => s.runSearch);
   const addRoot = useLibraryStore((s) => s.addRoot);
 
-  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
-  const playContextList = usePlayerStore((s) => s.playContextList);
-  const enqueueNext = useQueueStore((s) => s.enqueueNext);
-  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
-
   const [isDragOver, setIsDragOver] = useState(false);
+  const [sortBy, setSortBy] = useState<SortColumn>('title');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
 
   useEffect(() => {
-    void loadTracks();
-  }, [loadTracks]);
+    void loadTracks({ sortBy, sortDir, limit: 5000 });
+  }, [loadTracks, sortBy, sortDir]);
+
+  // Focus search input when requested by Ctrl+K / `/`.
+  useEffect(() => {
+    if (searchFocusTick > 0) {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }
+  }, [searchFocusTick]);
 
   // Debounced FTS5 search (~150ms).
   useEffect(() => {
@@ -66,11 +81,8 @@ export function LibraryView() {
         }
       })
       .then((unlisten) => {
-        if (active) {
-          dispose = unlisten;
-        } else {
-          unlisten();
-        }
+        if (active) dispose = unlisten;
+        else unlisten();
       });
 
     return () => {
@@ -79,12 +91,23 @@ export function LibraryView() {
     };
   }, [addRoot]);
 
+  function handleSort(column: SortColumn) {
+    if (sortBy === column) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(column);
+      setSortDir(column === 'added' ? 'desc' : 'asc');
+    }
+  }
+
   const displayedTracks = searchQuery.trim() ? searchResults : tracks;
 
   return (
     <section
-      className={`mx-auto flex max-w-5xl flex-col gap-6 rounded-lg transition-colors ${
-        isDragOver ? 'ring-2 ring-[var(--accent-primary)] ring-offset-4 ring-offset-[var(--bg-base)]' : ''
+      className={`mx-auto flex max-w-5xl flex-col gap-5 rounded-lg transition-colors ${
+        isDragOver
+          ? 'ring-2 ring-[var(--accent-primary)] ring-offset-4 ring-offset-[var(--bg-base)]'
+          : ''
       }`}
     >
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
@@ -99,14 +122,39 @@ export function LibraryView() {
           </p>
         </div>
 
-        <input
-          type="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search title, artist, album…"
-          aria-label="Search library"
-          className="w-72 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortColumn)}
+            aria-label="Sort library by"
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            <option value="title">Sort: Title</option>
+            <option value="artist">Sort: Artist</option>
+            <option value="album">Sort: Album</option>
+            <option value="duration">Sort: Duration</option>
+            <option value="added">Sort: Date Added</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+            aria-label={`Sort direction ${sortDir}`}
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-[var(--font-mono)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            {sortDir === 'asc' ? 'ASC ↑' : 'DESC ↓'}
+          </button>
+
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search (Ctrl+K)…"
+            aria-label="Search library"
+            className="w-60 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          />
+        </div>
       </header>
 
       {isScanning && (
@@ -126,101 +174,24 @@ export function LibraryView() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_92px_56px] items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          <span aria-hidden="true" />
-          <span>Title</span>
-          <span>Artist</span>
-          <span>Album</span>
-          <span>Format</span>
-          <span>Queue</span>
-          <span className="text-right">Time</span>
-        </div>
-
-        {isLoading && displayedTracks.length === 0 ? (
-          <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
-        ) : displayedTracks.length === 0 ? (
-          <p className="p-10 text-center text-sm text-[var(--text-muted)]">
-            {searchQuery.trim()
+      {isLoading && displayedTracks.length === 0 ? (
+        <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
+      ) : (
+        <VirtualizedTrackTable
+          tracks={displayedTracks}
+          sourceContext={searchQuery.trim() ? 'search' : 'library'}
+          emptyMessage={
+            searchQuery.trim()
               ? 'No matching tracks found.'
-              : 'No tracks indexed yet. Drop a music folder here or add one in Settings.'}
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {displayedTracks.map((track, idx) => {
-              const thumb = toAssetUrl(track.artworkThumbPath);
-              const badge = detectFormatBadge(track.format ?? track.path);
-              const isCurrent = track.id === currentTrackId;
-              const contextIds = displayedTracks.map((t) => t.id);
-              return (
-                <li
-                  key={track.id}
-                  className={`group grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_92px_56px] items-center gap-3 px-4 py-2 hover:bg-[var(--bg-elevated)] ${
-                    isCurrent ? 'bg-[var(--accent-soft)]' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void playContextList(contextIds, idx, searchQuery.trim() ? 'search' : 'library')}
-                    aria-label={`Play ${track.title}`}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[9px] text-[var(--text-muted)]"
-                    style={
-                      !thumb && track.dominantHex
-                        ? { backgroundColor: `${track.dominantHex}22` }
-                        : undefined
-                    }
-                  >
-                    {thumb ? (
-                      <img src={thumb} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span>{badge ?? '--'}</span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void playContextList(contextIds, idx, searchQuery.trim() ? 'search' : 'library')}
-                    className={`truncate text-left text-sm ${
-                      isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {track.title}
-                  </button>
-                  <span className="truncate text-xs text-[var(--text-muted)]">
-                    {track.artistName ?? 'Unknown Artist'}
-                  </span>
-                  <span className="truncate text-xs text-[var(--text-muted)]">
-                    {track.albumTitle ?? '—'}
-                  </span>
-                  <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
-                    {badge ?? '—'}
-                  </span>
-                  <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => void enqueueNext(track.id)}
-                      title="Play Next"
-                      className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-                    >
-                      Next
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void enqueueEnd(track.id)}
-                      title="Add to Queue"
-                      className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-                    >
-                      +Q
-                    </button>
-                  </div>
-                  <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                    {formatDuration(track.durationMs / 1000)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+              : 'No tracks indexed yet. Drop a music folder here or add one in Settings.'
+          }
+          sortBy={searchQuery.trim() ? undefined : sortBy}
+          sortDir={searchQuery.trim() ? undefined : sortDir}
+          onSort={searchQuery.trim() ? undefined : handleSort}
+          onGoToAlbum={onGoToAlbum}
+          onGoToArtist={onGoToArtist}
+        />
+      )}
     </section>
   );
 }

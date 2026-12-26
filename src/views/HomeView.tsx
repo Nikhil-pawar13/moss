@@ -1,31 +1,46 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  TrackContextMenu,
+  type TrackContextMenuTarget,
+} from '@/components/common/TrackContextMenu';
 import { formatDuration } from '@/lib/format';
-import { toAssetUrl } from '@/lib/ipc';
+import { getMostPlayed, getRecentlyPlayed, isTauriRuntime, toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlayerStore } from '@/stores/playerStore';
-import { useQueueStore } from '@/stores/queueStore';
-import type { NavRoute } from '@/types/music';
+import type { MostPlayedTrack, NavRoute, Track } from '@/types/music';
 
 interface HomeViewProps {
   onNavigate: (route: NavRoute) => void;
+  onGoToAlbum?: (albumId: number) => void;
+  onGoToArtist?: (artistId: number) => void;
 }
 
-export function HomeView({ onNavigate }: HomeViewProps) {
+export function HomeView({ onNavigate, onGoToAlbum, onGoToArtist }: HomeViewProps) {
   const stats = useLibraryStore((s) => s.stats);
   const albums = useLibraryStore((s) => s.albums);
-  const tracks = useLibraryStore((s) => s.tracks);
   const refreshAll = useLibraryStore((s) => s.refreshAll);
   const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
   const playContextList = usePlayerStore((s) => s.playContextList);
-  const enqueueNext = useQueueStore((s) => s.enqueueNext);
-  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
+
+  const [recentlyPlayed, setRecentlyPlayed] = useState<Track[]>([]);
+  const [mostPlayed, setMostPlayed] = useState<MostPlayedTrack[]>([]);
+  const [menuTarget, setMenuTarget] = useState<TrackContextMenuTarget | null>(null);
 
   useEffect(() => {
     void refreshAll();
+    if (!isTauriRuntime()) return;
+    void Promise.all([getRecentlyPlayed(8), getMostPlayed(8)])
+      .then(([recent, most]) => {
+        setRecentlyPlayed(recent);
+        setMostPlayed(most);
+      })
+      .catch(() => {
+        setRecentlyPlayed([]);
+        setMostPlayed([]);
+      });
   }, [refreshAll]);
 
   const recentAlbums = albums.slice(0, 6);
-  const recentTracks = [...tracks].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8);
   const isEmpty = stats.trackCount === 0;
 
   return (
@@ -109,7 +124,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                     <button
                       key={album.id}
                       type="button"
-                      onClick={() => onNavigate('albums')}
+                      onClick={() => (onGoToAlbum ? onGoToAlbum(album.id) : onNavigate('albums'))}
                       className="flex flex-col gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:bg-[var(--bg-elevated)]"
                     >
                       <div
@@ -145,66 +160,134 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             </div>
           )}
 
-          {recentTracks.length > 0 && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-3">
               <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                Recently Added Tracks
+                Recently Played
               </h2>
-              <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                {recentTracks.map((track, idx) => {
-                  const isCurrent = track.id === currentTrackId;
-                  const contextIds = recentTracks.map((t) => t.id);
-                  return (
-                    <div
-                      key={track.id}
-                      className={`group flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--bg-elevated)] ${
-                        isCurrent ? 'bg-[var(--accent-soft)]' : ''
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void playContextList(contextIds, idx, 'home:recent')}
-                        className="min-w-0 flex-1 text-left"
+              {recentlyPlayed.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  Tracks appear here once you listen for 30s (or half a short track).
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                  {recentlyPlayed.map((track, idx) => {
+                    const isCurrent = track.id === currentTrackId;
+                    const ids = recentlyPlayed.map((t) => t.id);
+                    return (
+                      <div
+                        key={track.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenuTarget({ track, x: e.clientX, y: e.clientY });
+                        }}
+                        className={`flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--bg-elevated)] ${
+                          isCurrent ? 'bg-[var(--accent-soft)]' : ''
+                        }`}
                       >
-                        <div
-                          className={`truncate text-sm ${
-                            isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {track.title}
-                        </div>
-                        <div className="truncate text-xs text-[var(--text-muted)]">
-                          {track.artistName ?? 'Unknown Artist'}
-                          {track.albumTitle ? ` · ${track.albumTitle}` : ''}
-                        </div>
-                      </button>
-                      <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
                         <button
                           type="button"
-                          onClick={() => void enqueueNext(track.id)}
-                          className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                          onClick={() => void playContextList(ids, idx, 'home:recent-played')}
+                          className="min-w-0 flex-1 text-left"
                         >
-                          Next
+                          <div
+                            className={`truncate text-sm ${
+                              isCurrent
+                                ? 'font-medium text-[var(--accent-primary)]'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {track.title}
+                          </div>
+                          <div className="truncate text-xs text-[var(--text-muted)]">
+                            {track.artistName ?? 'Unknown Artist'}
+                          </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => void enqueueEnd(track.id)}
-                          className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-                        >
-                          +Q
-                        </button>
+                        <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
+                          {formatDuration(track.durationMs / 1000)}
+                        </span>
                       </div>
-                      <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                        {formatDuration(track.durationMs / 1000)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
+
+            <div className="flex flex-col gap-3">
+              <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                Most Played
+              </h2>
+              {mostPlayed.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                  Play counts will aggregate here as you listen.
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                  {mostPlayed.map((entry, idx) => {
+                    const track = entry.track;
+                    const isCurrent = track.id === currentTrackId;
+                    const ids = mostPlayed.map((m) => m.track.id);
+                    return (
+                      <div
+                        key={track.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenuTarget({ track, x: e.clientX, y: e.clientY });
+                        }}
+                        className={`flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--bg-elevated)] ${
+                          isCurrent ? 'bg-[var(--accent-soft)]' : ''
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void playContextList(ids, idx, 'home:most-played')}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div
+                            className={`truncate text-sm ${
+                              isCurrent
+                                ? 'font-medium text-[var(--accent-primary)]'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {track.title}
+                          </div>
+                          <div className="truncate text-xs text-[var(--text-muted)]">
+                            {track.artistName ?? 'Unknown Artist'}
+                          </div>
+                        </button>
+                        <span className="tabular-nums rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
+                          {entry.playCount}×
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </>
       )}
+
+      <TrackContextMenu
+        target={menuTarget}
+        onClose={() => setMenuTarget(null)}
+        onPlayNow={(track) => {
+          const all = recentlyPlayed.some((t) => t.id === track.id)
+            ? recentlyPlayed
+            : mostPlayed.map((m) => m.track);
+          const idx = all.findIndex((t) => t.id === track.id);
+          if (idx >= 0) {
+            void playContextList(
+              all.map((t) => t.id),
+              idx,
+              'home',
+            );
+          }
+        }}
+        onGoToAlbum={onGoToAlbum}
+        onGoToArtist={onGoToArtist}
+      />
     </section>
   );
 }

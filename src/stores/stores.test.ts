@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useFavouritesStore } from '@/stores/favouritesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlaybackClockStore } from '@/stores/playbackClockStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import { usePlaylistStore } from '@/stores/playlistStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { Track } from '@/types/music';
@@ -157,5 +159,51 @@ describe('Zustand stores initialization and transitions', () => {
     expect(clockNotifications).toBe(3);
     expect(playerNotifications).toBe(0);
     expect(libraryNotifications).toBe(0);
+  });
+
+  it('toggles favouritesStore optimistically and tracks favouriteIds set', async () => {
+    useFavouritesStore.setState({
+      favouriteIds: new Set<number>(),
+      favouriteTracks: [SAMPLE_TRACK],
+      isLoading: false,
+      error: null,
+    });
+
+    const added = await useFavouritesStore.getState().toggleFavourite(SAMPLE_TRACK.id);
+    expect(added).toBe(true);
+    expect(useFavouritesStore.getState().isFavourite(SAMPLE_TRACK.id)).toBe(true);
+
+    const removed = await useFavouritesStore.getState().toggleFavourite(SAMPLE_TRACK.id);
+    expect(removed).toBe(false);
+    expect(useFavouritesStore.getState().isFavourite(SAMPLE_TRACK.id)).toBe(false);
+    expect(useFavouritesStore.getState().favouriteTracks).toHaveLength(0);
+  });
+
+  it('manages playlistStore active selection and error state cleanly', async () => {
+    usePlaylistStore.setState({
+      playlists: [
+        {
+          id: 10,
+          name: 'Night Drive',
+          description: null,
+          trackCount: 1,
+          totalDurationMs: 238000,
+          coverPaths: [],
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activePlaylistId: 10,
+      activeItems: [{ position: 0, addedAt: 0, track: SAMPLE_TRACK }],
+      isLoading: false,
+      error: 'stale error',
+    });
+
+    usePlaylistStore.getState().clearError();
+    expect(usePlaylistStore.getState().error).toBeNull();
+
+    await usePlaylistStore.getState().selectPlaylist(null);
+    expect(usePlaylistStore.getState().activePlaylistId).toBeNull();
+    expect(usePlaylistStore.getState().activeItems).toEqual([]);
   });
 });

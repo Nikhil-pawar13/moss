@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
+import { clearPlayHistory } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -26,6 +27,15 @@ export function SettingsView() {
 
   const [settingKey, setSettingKey] = useState('startup_view');
   const [settingValue, setSettingValue] = useState('home');
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [historyClearedCount, setHistoryClearedCount] = useState<number | null>(null);
+
+  async function handleClearHistory() {
+    if (!ipcAvailable) return;
+    const deleted = await clearPlayHistory();
+    setHistoryClearedCount(deleted);
+    setConfirmClearHistory(false);
+  }
 
   useEffect(() => {
     void hydrate();
@@ -286,6 +296,52 @@ export function SettingsView() {
             </ul>
           )}
         </div>
+      </div>
+
+      {/* Maintenance: Listening History */}
+      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Listening History Maintenance
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Clears Recently Played and Most Played records from SQLite.
+            </p>
+          </div>
+          {confirmClearHistory ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleClearHistory()}
+                className="rounded-md bg-[var(--accent-secondary)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+              >
+                Confirm Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClearHistory(false)}
+                className="rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs text-[var(--text-muted)]"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClearHistory(true)}
+              disabled={!ipcAvailable}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--accent-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Clear Listening History
+            </button>
+          )}
+        </div>
+        {historyClearedCount !== null && (
+          <p className="mt-2 text-xs text-[var(--text-muted)]">
+            Cleared {historyClearedCount} history record{historyClearedCount === 1 ? '' : 's'}.
+          </p>
+        )}
       </div>
     </section>
   );

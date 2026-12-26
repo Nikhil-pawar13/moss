@@ -120,6 +120,20 @@ pub fn run() {
             commands::playback::remove_queue_item,
             commands::playback::reorder_queue,
             commands::playback::clear_queue,
+            commands::playlists::list_playlists,
+            commands::playlists::get_playlist_tracks,
+            commands::playlists::create_playlist,
+            commands::playlists::rename_playlist,
+            commands::playlists::delete_playlist,
+            commands::playlists::add_tracks_to_playlist,
+            commands::playlists::remove_playlist_item,
+            commands::playlists::reorder_playlist_item,
+            commands::favourites::toggle_favourite_track,
+            commands::favourites::get_favourite_track_ids,
+            commands::favourites::get_favourite_tracks,
+            commands::favourites::get_recently_played,
+            commands::favourites::get_most_played,
+            commands::favourites::clear_play_history,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Moss desktop application");

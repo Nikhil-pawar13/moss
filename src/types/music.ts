@@ -183,3 +183,29 @@ export interface PlaybackSnapshot {
   position: PlaybackPositionPayload;
   queue: PlaybackQueuePayload;
 }
+
+export interface PlaylistSummary {
+  id: number;
+  name: string;
+  description: string | null;
+  trackCount: number;
+  totalDurationMs: number;
+  coverPaths: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlaylistTrackItem {
+  position: number;
+  addedAt: number;
+  track: Track;
+}
+
+export interface MostPlayedTrack {
+  track: Track;
+  playCount: number;
+  lastPlayedAt: number;
+}
+
+export type SortColumn = 'title' | 'artist' | 'album' | 'duration' | 'added';
+export type SortDirection = 'asc' | 'desc';

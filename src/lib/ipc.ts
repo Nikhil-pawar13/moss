@@ -8,11 +8,14 @@ import type {
   ArtistSummary,
   LibraryRoot,
   LibraryStats,
+  MostPlayedTrack,
   PlaybackErrorPayload,
   PlaybackPositionPayload,
   PlaybackQueuePayload,
   PlaybackSnapshot,
   PlaybackStatePayload,
+  PlaylistSummary,
+  PlaylistTrackItem,
   RepeatMode,
   ScanProgress,
   ScanSummary,
@@ -288,4 +291,87 @@ export async function onPlaybackError(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<PlaybackErrorPayload>('playback:error', (event) => handler(event.payload));
+}
+
+// --- Phase 4: Playlists, Favourites & History IPC commands ---
+
+export function listPlaylists(): Promise<PlaylistSummary[]> {
+  return callCommand<PlaylistSummary[]>('list_playlists');
+}
+
+export function getPlaylistTracks(playlistId: number): Promise<PlaylistTrackItem[]> {
+  return callCommand<PlaylistTrackItem[], { playlistId: number }>('get_playlist_tracks', {
+    playlistId,
+  });
+}
+
+export function createPlaylist(name: string, description?: string): Promise<PlaylistSummary> {
+  return callCommand<PlaylistSummary, { name: string; description?: string }>('create_playlist', {
+    name,
+    description,
+  });
+}
+
+export function renamePlaylist(
+  playlistId: number,
+  name: string,
+  description?: string,
+): Promise<PlaylistSummary> {
+  return callCommand<
+    PlaylistSummary,
+    { playlistId: number; name: string; description?: string }
+  >('rename_playlist', { playlistId, name, description });
+}
+
+export function deletePlaylist(playlistId: number): Promise<void> {
+  return callCommand<void, { playlistId: number }>('delete_playlist', { playlistId });
+}
+
+export function addTracksToPlaylist(playlistId: number, trackIds: number[]): Promise<number> {
+  return callCommand<number, { playlistId: number; trackIds: number[] }>('add_tracks_to_playlist', {
+    playlistId,
+    trackIds,
+  });
+}
+
+export function removePlaylistItem(playlistId: number, position: number): Promise<void> {
+  return callCommand<void, { playlistId: number; position: number }>('remove_playlist_item', {
+    playlistId,
+    position,
+  });
+}
+
+export function reorderPlaylistItem(
+  playlistId: number,
+  fromIndex: number,
+  toIndex: number,
+): Promise<void> {
+  return callCommand<void, { playlistId: number; fromIndex: number; toIndex: number }>(
+    'reorder_playlist_item',
+    { playlistId, fromIndex, toIndex },
+  );
+}
+
+export function toggleFavouriteTrack(trackId: number): Promise<boolean> {
+  return callCommand<boolean, { trackId: number }>('toggle_favourite_track', { trackId });
+}
+
+export function getFavouriteTrackIds(): Promise<number[]> {
+  return callCommand<number[]>('get_favourite_track_ids');
+}
+
+export function getFavouriteTracks(): Promise<Track[]> {
+  return callCommand<Track[]>('get_favourite_tracks');
+}
+
+export function getRecentlyPlayed(limit?: number): Promise<Track[]> {
+  return callCommand<Track[], { limit?: number }>('get_recently_played', { limit });
+}
+
+export function getMostPlayed(limit?: number): Promise<MostPlayedTrack[]> {
+  return callCommand<MostPlayedTrack[], { limit?: number }>('get_most_played', { limit });
+}
+
+export function clearPlayHistory(): Promise<number> {
+  return callCommand<number>('clear_play_history');
 }

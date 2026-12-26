@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
-import { detectFormatBadge, formatDuration } from '@/lib/format';
+import { VirtualizedTrackTable } from '@/components/library/TrackTable';
+import { formatDuration } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
-import { usePlayerStore } from '@/stores/playerStore';
-import { useQueueStore } from '@/stores/queueStore';
 import type { AlbumSummary, Track } from '@/types/music';
 
-export function AlbumsView() {
+interface AlbumsViewProps {
+  initialAlbumId?: number | null;
+  onClearInitialAlbum?: () => void;
+  onGoToArtist?: (artistId: number) => void;
+}
+
+export function AlbumsView({
+  initialAlbumId = null,
+  onClearInitialAlbum,
+  onGoToArtist,
+}: AlbumsViewProps) {
   const albums = useLibraryStore((s) => s.albums);
   const isLoading = useLibraryStore((s) => s.isLoading);
   const loadAlbums = useLibraryStore((s) => s.loadAlbums);
   const fetchAlbumTracks = useLibraryStore((s) => s.fetchAlbumTracks);
-  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
-  const playContextList = usePlayerStore((s) => s.playContextList);
-  const enqueueNext = useQueueStore((s) => s.enqueueNext);
-  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
 
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumSummary | null>(null);
   const [albumTracks, setAlbumTracks] = useState<Track[]>([]);
@@ -23,6 +28,19 @@ export function AlbumsView() {
   useEffect(() => {
     void loadAlbums();
   }, [loadAlbums]);
+
+  useEffect(() => {
+    if (initialAlbumId === null) return;
+    const match = albums.find((a) => a.id === initialAlbumId);
+    if (match) {
+      setSelectedAlbum(match);
+      setLoadingTracks(true);
+      void fetchAlbumTracks(match.id)
+        .then(setAlbumTracks)
+        .finally(() => setLoadingTracks(false));
+      onClearInitialAlbum?.();
+    }
+  }, [initialAlbumId, albums, fetchAlbumTracks, onClearInitialAlbum]);
 
   async function handleSelectAlbum(album: AlbumSummary) {
     setSelectedAlbum(album);
@@ -82,69 +100,17 @@ export function AlbumsView() {
           </div>
         </header>
 
-        <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-          {loadingTracks ? (
-            <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
-          ) : (
-            <ul className="divide-y divide-[var(--border-subtle)]">
-              {albumTracks.map((track, idx) => {
-                const badge = detectFormatBadge(track.format ?? track.path);
-                const isCurrent = track.id === currentTrackId;
-                const contextIds = albumTracks.map((t) => t.id);
-                return (
-                  <li
-                    key={track.id}
-                    className={`group grid grid-cols-[40px_minmax(0,1fr)_64px_92px_56px] items-center gap-3 px-4 py-2.5 hover:bg-[var(--bg-elevated)] ${
-                      isCurrent ? 'bg-[var(--accent-soft)]' : ''
-                    }`}
-                  >
-                    <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                      {track.trackNumber ?? '—'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void playContextList(contextIds, idx, `album:${selectedAlbum.id}`)}
-                      className="min-w-0 text-left"
-                    >
-                      <div
-                        className={`truncate text-sm ${
-                          isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {track.title}
-                      </div>
-                      <div className="truncate text-xs text-[var(--text-muted)]">
-                        {track.artistName ?? 'Unknown Artist'}
-                      </div>
-                    </button>
-                    <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
-                      {badge ?? '—'}
-                    </span>
-                    <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => void enqueueNext(track.id)}
-                        className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-                      >
-                        Next
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void enqueueEnd(track.id)}
-                        className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
-                      >
-                        +Q
-                      </button>
-                    </div>
-                    <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                      {formatDuration(track.durationMs / 1000)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+        {loadingTracks ? (
+          <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
+        ) : (
+          <VirtualizedTrackTable
+            tracks={albumTracks}
+            sourceContext={`album:${selectedAlbum.id}`}
+            showTrackNumbers
+            onGoToArtist={onGoToArtist}
+            maxHeightClass="h-[calc(100vh-370px)] min-h-[240px]"
+          />
+        )}
       </section>
     );
   }

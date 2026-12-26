@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { detectFormatBadge, formatDuration } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
+import { useFavouritesStore } from '@/stores/favouritesStore';
 import { usePlaybackClockStore } from '@/stores/playbackClockStore';
 import { usePlayerStore } from '@/stores/playerStore';
 
@@ -25,6 +26,10 @@ export function PlayerBar() {
   const toggleNowPlaying = usePlayerStore((s) => s.toggleNowPlaying);
   const toggleQueueDrawer = usePlayerStore((s) => s.toggleQueueDrawer);
   const clearError = usePlayerStore((s) => s.clearError);
+
+  const favouriteIds = useFavouritesStore((s) => s.favouriteIds);
+  const toggleFavourite = useFavouritesStore((s) => s.toggleFavourite);
+  const isCurrentFav = currentTrack ? favouriteIds.has(currentTrack.id) : false;
 
   const positionMs = usePlaybackClockStore((s) => s.positionMs);
   const durationMs = usePlaybackClockStore((s) => s.durationMs);
@@ -81,7 +86,7 @@ export function PlayerBar() {
             <span>{formatBadge ?? '--'}</span>
           )}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-[var(--text-primary)]">
             {currentTrack?.title ?? 'Nothing playing'}
           </div>
@@ -89,6 +94,21 @@ export function PlayerBar() {
             {currentTrack?.artistName ?? (currentTrack ? 'Unknown Artist' : 'Select a track to play')}
           </div>
         </div>
+        {currentTrack && (
+          <button
+            type="button"
+            onClick={() => void toggleFavourite(currentTrack.id)}
+            aria-label={isCurrentFav ? 'Remove current track from favourites' : 'Add current track to favourites'}
+            aria-pressed={isCurrentFav}
+            className={`shrink-0 rounded p-1.5 text-sm transition-colors hover:bg-[var(--bg-elevated)] ${
+              isCurrentFav
+                ? 'text-[var(--accent-primary)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {isCurrentFav ? '♥' : '♡'}
+          </button>
+        )}
       </div>
 
       {/* Transport & seekable isolated clock */}
