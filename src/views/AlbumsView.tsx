@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { detectFormatBadge, formatDuration } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useQueueStore } from '@/stores/queueStore';
 import type { AlbumSummary, Track } from '@/types/music';
 
 export function AlbumsView() {
@@ -9,6 +11,10 @@ export function AlbumsView() {
   const isLoading = useLibraryStore((s) => s.isLoading);
   const loadAlbums = useLibraryStore((s) => s.loadAlbums);
   const fetchAlbumTracks = useLibraryStore((s) => s.fetchAlbumTracks);
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
+  const playContextList = usePlayerStore((s) => s.playContextList);
+  const enqueueNext = useQueueStore((s) => s.enqueueNext);
+  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
 
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumSummary | null>(null);
   const [albumTracks, setAlbumTracks] = useState<Track[]>([]);
@@ -81,27 +87,55 @@ export function AlbumsView() {
             <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
           ) : (
             <ul className="divide-y divide-[var(--border-subtle)]">
-              {albumTracks.map((track) => {
+              {albumTracks.map((track, idx) => {
                 const badge = detectFormatBadge(track.format ?? track.path);
+                const isCurrent = track.id === currentTrackId;
+                const contextIds = albumTracks.map((t) => t.id);
                 return (
                   <li
                     key={track.id}
-                    className="grid grid-cols-[40px_minmax(0,1fr)_64px_64px] items-center gap-3 px-4 py-2.5"
+                    className={`group grid grid-cols-[40px_minmax(0,1fr)_64px_92px_56px] items-center gap-3 px-4 py-2.5 hover:bg-[var(--bg-elevated)] ${
+                      isCurrent ? 'bg-[var(--accent-soft)]' : ''
+                    }`}
                   >
                     <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
                       {track.trackNumber ?? '—'}
                     </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-sm text-[var(--text-primary)]">
+                    <button
+                      type="button"
+                      onClick={() => void playContextList(contextIds, idx, `album:${selectedAlbum.id}`)}
+                      className="min-w-0 text-left"
+                    >
+                      <div
+                        className={`truncate text-sm ${
+                          isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
+                        }`}
+                      >
                         {track.title}
                       </div>
                       <div className="truncate text-xs text-[var(--text-muted)]">
                         {track.artistName ?? 'Unknown Artist'}
                       </div>
-                    </div>
+                    </button>
                     <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
                       {badge ?? '—'}
                     </span>
+                    <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => void enqueueNext(track.id)}
+                        className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                      >
+                        Next
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void enqueueEnd(track.id)}
+                        className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                      >
+                        +Q
+                      </button>
+                    </div>
                     <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
                       {formatDuration(track.durationMs / 1000)}
                     </span>

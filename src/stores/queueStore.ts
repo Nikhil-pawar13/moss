@@ -1,5 +1,14 @@
 import { create } from 'zustand';
-import type { Track } from '@/types/music';
+import {
+  clearQueue as clearQueueIpc,
+  enqueueEnd as enqueueEndIpc,
+  enqueueNext as enqueueNextIpc,
+  isTauriRuntime,
+  playContext,
+  removeQueueItem as removeQueueItemIpc,
+  reorderQueue as reorderQueueIpc,
+} from '@/lib/ipc';
+import type { PlaybackQueuePayload, Track } from '@/types/music';
 
 interface QueueState {
   items: Track[];
@@ -9,9 +18,16 @@ interface QueueState {
   removeAt: (index: number) => void;
   setCurrentIndex: (index: number) => void;
   clear: () => void;
+  applyQueuePayload: (payload: PlaybackQueuePayload) => void;
+  enqueueNext: (trackId: number) => Promise<void>;
+  enqueueEnd: (trackId: number) => Promise<void>;
+  removeItem: (index: number) => Promise<void>;
+  reorder: (fromIndex: number, toIndex: number) => Promise<void>;
+  clearAll: () => Promise<void>;
+  jumpToIndex: (index: number) => Promise<void>;
 }
 
-export const useQueueStore = create<QueueState>((set) => ({
+export const useQueueStore = create<QueueState>((set, get) => ({
   items: [],
   currentIndex: -1,
 
@@ -50,4 +66,57 @@ export const useQueueStore = create<QueueState>((set) => ({
     }),
 
   clear: () => set({ items: [], currentIndex: -1 }),
+
+  applyQueuePayload: (payload) =>
+    set({
+      items: payload.items,
+      currentIndex: payload.currentIndex ?? -1,
+    }),
+
+  enqueueNext: async (trackId) => {
+    if (!isTauriRuntime()) return;
+    const snapshot = await enqueueNextIpc(trackId);
+    get().applyQueuePayload(snapshot.queue);
+  },
+
+  enqueueEnd: async (trackId) => {
+    if (!isTauriRuntime()) return;
+    const snapshot = await enqueueEndIpc(trackId);
+    get().applyQueuePayload(snapshot.queue);
+  },
+
+  removeItem: async (index) => {
+    if (!isTauriRuntime()) {
+      get().removeAt(index);
+      return;
+    }
+    const snapshot = await removeQueueItemIpc(index);
+    get().applyQueuePayload(snapshot.queue);
+  },
+
+  reorder: async (fromIndex, toIndex) => {
+    if (!isTauriRuntime()) return;
+    const snapshot = await reorderQueueIpc(fromIndex, toIndex);
+    get().applyQueuePayload(snapshot.queue);
+  },
+
+  clearAll: async () => {
+    if (!isTauriRuntime()) {
+      get().clear();
+      return;
+    }
+    const snapshot = await clearQueueIpc();
+    get().applyQueuePayload(snapshot.queue);
+  },
+
+  jumpToIndex: async (index) => {
+    const { items } = get();
+    if (!isTauriRuntime() || index < 0 || index >= items.length) return;
+    const snapshot = await playContext(
+      items.map((t) => t.id),
+      index,
+      'queue',
+    );
+    get().applyQueuePayload(snapshot.queue);
+  },
 }));

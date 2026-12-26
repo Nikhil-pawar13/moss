@@ -1,9 +1,11 @@
+use std::path::PathBuf;
+
 use crate::error::{AppError, AppResult};
-use crate::providers::{MusicProvider, ProviderTrackRef};
+use crate::providers::{MusicProvider, ProviderTrackRef, StreamSource};
 
 pub const LOCAL_PROVIDER_ID: &str = "local";
 
-/// Local filesystem music provider (implementation deferred to Phase 2 indexing).
+/// Local filesystem music provider.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct LocalProvider;
 
@@ -33,8 +35,23 @@ impl MusicProvider for LocalProvider {
                 track.provider_id
             )));
         }
-        Err(AppError::NotImplemented(
-            "LocalProvider URI resolution will be implemented in Phase 2".into(),
-        ))
+        Ok(track.uri.clone())
+    }
+
+    fn resolve_stream(&self, track: &ProviderTrackRef) -> AppResult<StreamSource> {
+        if track.provider_id != LOCAL_PROVIDER_ID {
+            return Err(AppError::Validation(format!(
+                "LocalProvider cannot resolve track for provider '{}'",
+                track.provider_id
+            )));
+        }
+        let path = PathBuf::from(&track.uri);
+        if !path.exists() || !path.is_file() {
+            return Err(AppError::NotFound(format!(
+                "Audio file not found: {}",
+                path.display()
+            )));
+        }
+        Ok(StreamSource::LocalPath(path))
     }
 }

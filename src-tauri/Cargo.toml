@@ -14,14 +14,20 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 blake3 = "1"
+cpal = "0.15"
+crossbeam-channel = "0.5"
 directories = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.22"
 notify = "8"
 notify-debouncer-mini = "0.6"
+rand = "0.8"
+ringbuf = "0.4"
+rubato = "0.16"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "pcm", "wav", "opt-simd"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 thiserror = "2"

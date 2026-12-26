@@ -130,4 +130,32 @@ describe('Zustand stores initialization and transitions', () => {
     expect(useSettingsStore.getState().error).toBeNull();
     expect(useSettingsStore.getState().isLoading).toBe(false);
   });
+
+  it('isolates playbackClockStore updates from playerStore and libraryStore subscribers', () => {
+    let playerNotifications = 0;
+    let libraryNotifications = 0;
+    let clockNotifications = 0;
+
+    const unsubPlayer = usePlayerStore.subscribe(() => {
+      playerNotifications += 1;
+    });
+    const unsubLibrary = useLibraryStore.subscribe(() => {
+      libraryNotifications += 1;
+    });
+    const unsubClock = usePlaybackClockStore.subscribe(() => {
+      clockNotifications += 1;
+    });
+
+    usePlaybackClockStore.getState().setClock(250, 180000);
+    usePlaybackClockStore.getState().setClock(500, 180000);
+    usePlaybackClockStore.getState().setPositionMs(750);
+
+    unsubPlayer();
+    unsubLibrary();
+    unsubClock();
+
+    expect(clockNotifications).toBe(3);
+    expect(playerNotifications).toBe(0);
+    expect(libraryNotifications).toBe(0);
+  });
 });

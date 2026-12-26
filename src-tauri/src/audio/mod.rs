@@ -1,8 +1,15 @@
-use std::path::Path;
+pub mod pipeline;
+pub mod symphonia_engine;
 
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use crossbeam_channel::Receiver;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::providers::StreamSource;
 
 /// Audio formats supported in the initial Moss desktop scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,28 +52,76 @@ pub enum PlaybackState {
     Paused,
 }
 
-/// Core audio engine boundary.
-///
-/// Phase 1 defines the trait contract only; decoding and playback via
-/// Symphonia + `cpal` (scoped initially to `mp3`, `wav`, `flac`) arrive in Phase 3.
+impl PlaybackState {
+    pub fn as_u8(self) -> u8 {
+        match self {
+            PlaybackState::Stopped => 0,
+            PlaybackState::Loading => 1,
+            PlaybackState::Playing => 2,
+            PlaybackState::Paused => 3,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> Self {
+        match value {
+            1 => PlaybackState::Loading,
+            2 => PlaybackState::Playing,
+            3 => PlaybackState::Paused,
+            _ => PlaybackState::Stopped,
+        }
+    }
+}
+
+/// Asynchronous events emitted by the audio engine thread.
+#[derive(Debug, Clone)]
+pub enum AudioEvent {
+    Ended,
+    DeviceError(String),
+    DecodeError(String),
+}
+
+/// Core audio engine boundary implemented by `SymphoniaEngine` (and `StubAudioEngine` in tests).
 pub trait AudioEngine {
     fn load(&mut self, path: &Path) -> AppResult<()>;
+    fn load_source(&mut self, source: StreamSource, start_ms: u64, auto_play: bool) -> AppResult<()> {
+        let StreamSource::LocalPath(path) = source;
+        self.load(&path)?;
+        if start_ms > 0 {
+            self.seek_ms(start_ms)?;
+        }
+        if auto_play {
+            self.play()?;
+        }
+        Ok(())
+    }
     fn play(&mut self) -> AppResult<()>;
     fn pause(&mut self) -> AppResult<()>;
     fn stop(&mut self) -> AppResult<()>;
     fn seek_ms(&mut self, position_ms: u64) -> AppResult<()>;
     fn set_volume(&mut self, volume: f32) -> AppResult<()>;
+    fn set_muted(&mut self, _muted: bool) {}
+    fn is_muted(&self) -> bool {
+        false
+    }
     fn state(&self) -> PlaybackState;
     fn position_ms(&self) -> u64;
     fn duration_ms(&self) -> u64;
     fn volume(&self) -> f32;
+    fn take_event_receiver(&mut self) -> Option<Receiver<AudioEvent>> {
+        None
+    }
+    /// Lock-free PCM tap toggle for Phase 5 visualizer FFT hook.
+    fn tap_enabled_flag(&self) -> Arc<AtomicBool> {
+        Arc::new(AtomicBool::new(false))
+    }
 }
 
-/// Stub audio engine used in Phase 1 before Symphonia + `cpal` integration.
+/// Stub audio engine retained for unit tests and headless fallback.
 #[derive(Debug)]
 pub struct StubAudioEngine {
     state: PlaybackState,
     volume: f32,
+    muted: bool,
 }
 
 impl Default for StubAudioEngine {
@@ -74,6 +129,7 @@ impl Default for StubAudioEngine {
         Self {
             state: PlaybackState::Stopped,
             volume: 1.0,
+            muted: false,
         }
     }
 }
@@ -87,19 +143,19 @@ impl AudioEngine for StubAudioEngine {
             )));
         }
         Err(AppError::NotImplemented(
-            "Audio decoding backend is scheduled for Phase 3 (Symphonia + cpal)".into(),
+            "StubAudioEngine does not decode audio".into(),
         ))
     }
 
     fn play(&mut self) -> AppResult<()> {
         Err(AppError::NotImplemented(
-            "Audio playback backend is scheduled for Phase 3 (Symphonia + cpal)".into(),
+            "StubAudioEngine does not play audio".into(),
         ))
     }
 
     fn pause(&mut self) -> AppResult<()> {
         Err(AppError::NotImplemented(
-            "Audio playback backend is scheduled for Phase 3 (Symphonia + cpal)".into(),
+            "StubAudioEngine does not pause audio".into(),
         ))
     }
 
@@ -110,7 +166,7 @@ impl AudioEngine for StubAudioEngine {
 
     fn seek_ms(&mut self, _position_ms: u64) -> AppResult<()> {
         Err(AppError::NotImplemented(
-            "Audio seeking is scheduled for Phase 3 (Symphonia + cpal)".into(),
+            "StubAudioEngine does not seek audio".into(),
         ))
     }
 
@@ -122,6 +178,14 @@ impl AudioEngine for StubAudioEngine {
         }
         self.volume = volume;
         Ok(())
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+    }
+
+    fn is_muted(&self) -> bool {
+        self.muted
     }
 
     fn state(&self) -> PlaybackState {
@@ -164,4 +228,3 @@ mod tests {
         assert_eq!(err.code(), "VALIDATION_ERROR");
     }
 }
-

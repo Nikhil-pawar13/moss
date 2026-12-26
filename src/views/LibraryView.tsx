@@ -3,6 +3,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { detectFormatBadge, formatDuration } from '@/lib/format';
 import { isTauriRuntime, toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useQueueStore } from '@/stores/queueStore';
 
 export function LibraryView() {
   const tracks = useLibraryStore((s) => s.tracks);
@@ -16,6 +18,11 @@ export function LibraryView() {
   const loadTracks = useLibraryStore((s) => s.loadTracks);
   const runSearch = useLibraryStore((s) => s.runSearch);
   const addRoot = useLibraryStore((s) => s.addRoot);
+
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
+  const playContextList = usePlayerStore((s) => s.playContextList);
+  const enqueueNext = useQueueStore((s) => s.enqueueNext);
+  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
 
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -120,12 +127,13 @@ export function LibraryView() {
       )}
 
       <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_64px] items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+        <div className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_92px_56px] items-center gap-3 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
           <span aria-hidden="true" />
           <span>Title</span>
           <span>Artist</span>
           <span>Album</span>
           <span>Format</span>
+          <span>Queue</span>
           <span className="text-right">Time</span>
         </div>
 
@@ -139,15 +147,22 @@ export function LibraryView() {
           </p>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
-            {displayedTracks.map((track) => {
+            {displayedTracks.map((track, idx) => {
               const thumb = toAssetUrl(track.artworkThumbPath);
               const badge = detectFormatBadge(track.format ?? track.path);
+              const isCurrent = track.id === currentTrackId;
+              const contextIds = displayedTracks.map((t) => t.id);
               return (
                 <li
                   key={track.id}
-                  className="grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_64px] items-center gap-3 px-4 py-2 hover:bg-[var(--bg-elevated)]"
+                  className={`group grid grid-cols-[44px_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_64px_92px_56px] items-center gap-3 px-4 py-2 hover:bg-[var(--bg-elevated)] ${
+                    isCurrent ? 'bg-[var(--accent-soft)]' : ''
+                  }`}
                 >
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => void playContextList(contextIds, idx, searchQuery.trim() ? 'search' : 'library')}
+                    aria-label={`Play ${track.title}`}
                     className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-[9px] text-[var(--text-muted)]"
                     style={
                       !thumb && track.dominantHex
@@ -160,8 +175,16 @@ export function LibraryView() {
                     ) : (
                       <span>{badge ?? '--'}</span>
                     )}
-                  </div>
-                  <span className="truncate text-sm text-[var(--text-primary)]">{track.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void playContextList(contextIds, idx, searchQuery.trim() ? 'search' : 'library')}
+                    className={`truncate text-left text-sm ${
+                      isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {track.title}
+                  </button>
                   <span className="truncate text-xs text-[var(--text-muted)]">
                     {track.artistName ?? 'Unknown Artist'}
                   </span>
@@ -171,6 +194,24 @@ export function LibraryView() {
                   <span className="w-fit rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-[var(--font-mono)] text-[10px] text-[var(--text-muted)]">
                     {badge ?? '—'}
                   </span>
+                  <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => void enqueueNext(track.id)}
+                      title="Play Next"
+                      className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                    >
+                      Next
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void enqueueEnd(track.id)}
+                      title="Add to Queue"
+                      className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                    >
+                      +Q
+                    </button>
+                  </div>
                   <span className="tabular-nums text-right font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
                     {formatDuration(track.durationMs / 1000)}
                   </span>

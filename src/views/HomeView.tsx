@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { formatDuration } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { usePlayerStore } from '@/stores/playerStore';
+import { useQueueStore } from '@/stores/queueStore';
 import type { NavRoute } from '@/types/music';
 
 interface HomeViewProps {
@@ -13,6 +15,10 @@ export function HomeView({ onNavigate }: HomeViewProps) {
   const albums = useLibraryStore((s) => s.albums);
   const tracks = useLibraryStore((s) => s.tracks);
   const refreshAll = useLibraryStore((s) => s.refreshAll);
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null);
+  const playContextList = usePlayerStore((s) => s.playContextList);
+  const enqueueNext = useQueueStore((s) => s.enqueueNext);
+  const enqueueEnd = useQueueStore((s) => s.enqueueEnd);
 
   useEffect(() => {
     void refreshAll();
@@ -145,25 +151,55 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                 Recently Added Tracks
               </h2>
               <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                {recentTracks.map((track) => (
-                  <div
-                    key={track.id}
-                    className="flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm text-[var(--text-primary)]">
-                        {track.title}
+                {recentTracks.map((track, idx) => {
+                  const isCurrent = track.id === currentTrackId;
+                  const contextIds = recentTracks.map((t) => t.id);
+                  return (
+                    <div
+                      key={track.id}
+                      className={`group flex items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-4 py-2.5 last:border-b-0 hover:bg-[var(--bg-elevated)] ${
+                        isCurrent ? 'bg-[var(--accent-soft)]' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void playContextList(contextIds, idx, 'home:recent')}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div
+                          className={`truncate text-sm ${
+                            isCurrent ? 'font-medium text-[var(--accent-primary)]' : 'text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {track.title}
+                        </div>
+                        <div className="truncate text-xs text-[var(--text-muted)]">
+                          {track.artistName ?? 'Unknown Artist'}
+                          {track.albumTitle ? ` · ${track.albumTitle}` : ''}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => void enqueueNext(track.id)}
+                          className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                        >
+                          Next
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void enqueueEnd(track.id)}
+                          className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+                        >
+                          +Q
+                        </button>
                       </div>
-                      <div className="truncate text-xs text-[var(--text-muted)]">
-                        {track.artistName ?? 'Unknown Artist'}
-                        {track.albumTitle ? ` · ${track.albumTitle}` : ''}
-                      </div>
+                      <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
+                        {formatDuration(track.durationMs / 1000)}
+                      </span>
                     </div>
-                    <span className="tabular-nums font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-                      {formatDuration(track.durationMs / 1000)}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

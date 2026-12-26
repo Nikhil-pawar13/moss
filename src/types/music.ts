@@ -141,6 +141,7 @@ export type AppErrorCode =
   | 'METADATA_ERROR'
   | 'ARTWORK_ERROR'
   | 'WATCHER_ERROR'
+  | 'AUDIO_ERROR'
   | 'SERIALIZATION_ERROR'
   | 'IPC_UNAVAILABLE'
   | 'UNKNOWN_ERROR';
@@ -148,4 +149,37 @@ export type AppErrorCode =
 export interface AppErrorPayload {
   code: AppErrorCode;
   message: string;
+}
+
+export interface PlaybackStatePayload {
+  currentTrack: Track | null;
+  status: PlaybackStatus;
+  volume: number;
+  muted: boolean;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  currentIndex: number | null;
+  sourceContext: string | null;
+}
+
+export interface PlaybackPositionPayload {
+  positionMs: number;
+  durationMs: number;
+}
+
+export interface PlaybackQueuePayload {
+  items: Track[];
+  currentIndex: number | null;
+}
+
+export interface PlaybackErrorPayload {
+  code: string;
+  message: string;
+  trackId: number | null;
+}
+
+export interface PlaybackSnapshot {
+  state: PlaybackStatePayload;
+  position: PlaybackPositionPayload;
+  queue: PlaybackQueuePayload;
 }

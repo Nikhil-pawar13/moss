@@ -4,23 +4,24 @@ pub mod db;
 pub mod error;
 pub mod library;
 pub mod paths;
+pub mod playback;
 pub mod providers;
 
 use std::sync::{Arc, Mutex};
 
-use audio::{AudioEngine, StubAudioEngine};
+use audio::symphonia_engine::SymphoniaEngine;
 use db::Database;
 use library::scanner::ScanCoordinator;
 use library::watcher::LibraryWatcher;
 use paths::AppPaths;
-use providers::{local::LocalProvider, MusicProvider};
-use tauri::Manager;
+use playback::service::{PlaybackService, TauriPlaybackEmitter};
+use providers::local::LocalProvider;
+use tauri::{Manager, RunEvent};
 
 pub struct AppState {
     pub paths: AppPaths,
     pub db: Arc<Database>,
-    pub audio: Mutex<Box<dyn AudioEngine + Send>>,
-    pub providers: Vec<Box<dyn MusicProvider + Send + Sync>>,
+    pub playback: Arc<PlaybackService>,
     pub scan_coordinator: Arc<ScanCoordinator>,
     pub watcher: Mutex<Option<LibraryWatcher>>,
 }
@@ -30,12 +31,15 @@ impl AppState {
         let paths = AppPaths::resolve()?;
         paths.ensure_dirs()?;
         let db = Arc::new(Database::open(&paths.db_path)?);
+        let engine = Box::new(SymphoniaEngine::new());
+        let providers: Vec<Box<dyn providers::MusicProvider + Send + Sync>> =
+            vec![Box::new(LocalProvider::new())];
+        let playback = Arc::new(PlaybackService::new(Arc::clone(&db), engine, providers));
 
         Ok(Self {
             paths,
             db,
-            audio: Mutex::new(Box::new(StubAudioEngine::default())),
-            providers: vec![Box::new(LocalProvider::new())],
+            playback,
             scan_coordinator: Arc::new(ScanCoordinator::new()),
             watcher: Mutex::new(None),
         })
@@ -46,11 +50,21 @@ impl AppState {
 pub fn run() {
     let state = AppState::initialize().expect("failed to initialize Moss backend state");
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(|app| {
             let state = app.state::<AppState>();
+
+            // Wire playback emitter, hydrate persisted queue/position in paused state, start 4 Hz monitor.
+            state
+                .playback
+                .set_emitter(Arc::new(TauriPlaybackEmitter::new(app.handle().clone())));
+            if let Err(err) = state.playback.hydrate_from_db() {
+                eprintln!("[moss-playback] failed to hydrate persisted state: {err}");
+            }
+            state.playback.start_monitor();
+
             match LibraryWatcher::new(
                 app.handle().clone(),
                 Arc::clone(&state.db),
@@ -88,7 +102,33 @@ pub fn run() {
             commands::library::get_artist_tracks,
             commands::library::search_library,
             commands::library::get_library_stats,
+            commands::playback::get_playback_snapshot,
+            commands::playback::play_track,
+            commands::playback::play_context,
+            commands::playback::toggle_playback,
+            commands::playback::pause_playback,
+            commands::playback::resume_playback,
+            commands::playback::next_track,
+            commands::playback::previous_track,
+            commands::playback::seek_playback,
+            commands::playback::set_volume,
+            commands::playback::toggle_mute,
+            commands::playback::set_shuffle,
+            commands::playback::set_repeat,
+            commands::playback::enqueue_next,
+            commands::playback::enqueue_end,
+            commands::playback::remove_queue_item,
+            commands::playback::reorder_queue,
+            commands::playback::clear_queue,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Moss desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Moss desktop application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                state.playback.persist_on_exit();
+            }
+        }
+    });
 }

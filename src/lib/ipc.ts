@@ -8,6 +8,12 @@ import type {
   ArtistSummary,
   LibraryRoot,
   LibraryStats,
+  PlaybackErrorPayload,
+  PlaybackPositionPayload,
+  PlaybackQueuePayload,
+  PlaybackSnapshot,
+  PlaybackStatePayload,
+  RepeatMode,
   ScanProgress,
   ScanSummary,
   SettingEntry,
@@ -28,6 +34,7 @@ const VALID_ERROR_CODES: ReadonlySet<string> = new Set<AppErrorCode>([
   'METADATA_ERROR',
   'ARTWORK_ERROR',
   'WATCHER_ERROR',
+  'AUDIO_ERROR',
   'SERIALIZATION_ERROR',
   'IPC_UNAVAILABLE',
   'UNKNOWN_ERROR',
@@ -169,4 +176,116 @@ export async function onLibraryScanComplete(
 export async function onLibraryUpdated(handler: () => void): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<unknown>('library:updated', () => handler());
+}
+
+// --- Phase 3: Playback IPC commands & events ---
+
+export function getPlaybackSnapshot(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('get_playback_snapshot');
+}
+
+export function playTrack(trackId: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { trackId: number }>('play_track', { trackId });
+}
+
+export function playContext(
+  trackIds: number[],
+  startIndex: number,
+  sourceContext?: string,
+): Promise<PlaybackSnapshot> {
+  return callCommand<
+    PlaybackSnapshot,
+    { trackIds: number[]; startIndex: number; sourceContext?: string }
+  >('play_context', { trackIds, startIndex, sourceContext });
+}
+
+export function togglePlayback(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('toggle_playback');
+}
+
+export function pausePlayback(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('pause_playback');
+}
+
+export function resumePlayback(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('resume_playback');
+}
+
+export function nextTrack(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('next_track');
+}
+
+export function previousTrack(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('previous_track');
+}
+
+export function seekPlayback(positionMs: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { positionMs: number }>('seek_playback', { positionMs });
+}
+
+export function setVolume(volume: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { volume: number }>('set_volume', { volume });
+}
+
+export function toggleMute(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('toggle_mute');
+}
+
+export function setShuffle(enabled: boolean): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { enabled: boolean }>('set_shuffle', { enabled });
+}
+
+export function setRepeat(mode: RepeatMode): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { mode: RepeatMode }>('set_repeat', { mode });
+}
+
+export function enqueueNext(trackId: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { trackId: number }>('enqueue_next', { trackId });
+}
+
+export function enqueueEnd(trackId: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { trackId: number }>('enqueue_end', { trackId });
+}
+
+export function removeQueueItem(index: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { index: number }>('remove_queue_item', { index });
+}
+
+export function reorderQueue(fromIndex: number, toIndex: number): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot, { fromIndex: number; toIndex: number }>('reorder_queue', {
+    fromIndex,
+    toIndex,
+  });
+}
+
+export function clearQueue(): Promise<PlaybackSnapshot> {
+  return callCommand<PlaybackSnapshot>('clear_queue');
+}
+
+export async function onPlaybackStateChanged(
+  handler: (payload: PlaybackStatePayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PlaybackStatePayload>('playback:state-changed', (event) => handler(event.payload));
+}
+
+export async function onPlaybackPosition(
+  handler: (payload: PlaybackPositionPayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PlaybackPositionPayload>('playback:position', (event) => handler(event.payload));
+}
+
+export async function onPlaybackQueueChanged(
+  handler: (payload: PlaybackQueuePayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PlaybackQueuePayload>('playback:queue-changed', (event) => handler(event.payload));
+}
+
+export async function onPlaybackError(
+  handler: (payload: PlaybackErrorPayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<PlaybackErrorPayload>('playback:error', (event) => handler(event.payload));
 }

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useLibraryStore } from '@/stores/libraryStore';
+import { usePlayerStore } from '@/stores/playerStore';
 import { AlbumsView } from '@/views/AlbumsView';
 import { ArtistsView } from '@/views/ArtistsView';
 import { FavouritesView } from '@/views/FavouritesView';
@@ -12,27 +14,36 @@ import type { NavRoute } from '@/types/music';
 
 export function App() {
   const [activeRoute, setActiveRoute] = useState<NavRoute>('home');
-  const subscribeToEvents = useLibraryStore((s) => s.subscribeToEvents);
+  const subscribeLibraryEvents = useLibraryStore((s) => s.subscribeToEvents);
   const refreshAll = useLibraryStore((s) => s.refreshAll);
+  const hydratePlayback = usePlayerStore((s) => s.hydrate);
+  const subscribePlaybackEvents = usePlayerStore((s) => s.subscribeToEvents);
+
+  useKeyboardShortcuts();
 
   useEffect(() => {
-    let dispose: (() => void) | undefined;
+    let disposeLibrary: (() => void) | undefined;
+    let disposePlayback: (() => void) | undefined;
     let active = true;
 
-    void subscribeToEvents().then((unlisten) => {
-      if (active) {
-        dispose = unlisten;
-      } else {
-        unlisten();
-      }
+    void subscribeLibraryEvents().then((unlisten) => {
+      if (active) disposeLibrary = unlisten;
+      else unlisten();
     });
+    void subscribePlaybackEvents().then((unlisten) => {
+      if (active) disposePlayback = unlisten;
+      else unlisten();
+    });
+
     void refreshAll();
+    void hydratePlayback();
 
     return () => {
       active = false;
-      dispose?.();
+      disposeLibrary?.();
+      disposePlayback?.();
     };
-  }, [subscribeToEvents, refreshAll]);
+  }, [subscribeLibraryEvents, subscribePlaybackEvents, refreshAll, hydratePlayback]);
 
   function renderView() {
     switch (activeRoute) {

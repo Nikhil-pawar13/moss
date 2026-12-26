@@ -39,6 +39,9 @@ pub enum AppError {
     #[error("Watcher error: {0}")]
     Watcher(String),
 
+    #[error("Audio error: {0}")]
+    Audio(String),
+
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
 }
@@ -57,6 +60,7 @@ impl AppError {
             AppError::Metadata(_) => "METADATA_ERROR",
             AppError::Artwork(_) => "ARTWORK_ERROR",
             AppError::Watcher(_) => "WATCHER_ERROR",
+            AppError::Audio(_) => "AUDIO_ERROR",
             AppError::Serialization(_) => "SERIALIZATION_ERROR",
         }
     }

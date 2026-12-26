@@ -119,7 +119,7 @@ pub struct UpsertTrackInput {
     pub artwork_id: Option<i64>,
 }
 
-const TRACK_SELECT_COLUMNS: &str = "
+pub(crate) const TRACK_SELECT_COLUMNS: &str = "
     t.id,
     t.library_root_id,
     t.provider_id,
@@ -147,7 +147,7 @@ const TRACK_SELECT_COLUMNS: &str = "
     t.created_at
 ";
 
-fn map_track_row(row: &Row<'_>) -> rusqlite::Result<TrackRow> {
+pub(crate) fn map_track_row(row: &Row<'_>) -> rusqlite::Result<TrackRow> {
     Ok(TrackRow {
         id: row.get(0)?,
         library_root_id: row.get(1)?,
