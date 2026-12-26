@@ -8,15 +8,18 @@ import { usePlaylistStore } from '@/stores/playlistStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { AlbumsView } from '@/views/AlbumsView';
 import { ArtistsView } from '@/views/ArtistsView';
-import { FavouritesView } from '@/views/FavouritesView';
 import { HomeView } from '@/views/HomeView';
 import { LibraryView } from '@/views/LibraryView';
 import { PlaylistsView } from '@/views/PlaylistsView';
 import { SettingsView } from '@/views/SettingsView';
-import type { NavRoute } from '@/types/music';
+import { StageView } from '@/views/StageView';
+import type { PanelId } from '@/types/music';
+
+export const DEFAULT_STARTUP_PANEL: PanelId = 'home';
 
 export function App() {
-  const [activeRoute, setActiveRoute] = useState<NavRoute>('home');
+  const [activePanel, setActivePanel] = useState<PanelId | null>(DEFAULT_STARTUP_PANEL);
+  const [soloMonitor, setSoloMonitor] = useState(false);
   const [selectedAlbumId, setSelectedAlbumId] = useState<number | null>(null);
   const [selectedArtistId, setSelectedArtistId] = useState<number | null>(null);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
@@ -29,22 +32,47 @@ export function App() {
   const loadPlaylists = usePlaylistStore((s) => s.loadPlaylists);
   const hydrateSettings = useSettingsStore((s) => s.hydrate);
 
+  const handleTogglePanel = useCallback((panel: PanelId) => {
+    setActivePanel((prev) => (prev === panel ? null : panel));
+  }, []);
+
+  const handleOpenPanel = useCallback((panel: PanelId) => {
+    setActivePanel(panel);
+  }, []);
+
+  const handleClosePanel = useCallback(() => {
+    setActivePanel(null);
+  }, []);
+
+  const handleReturnToStage = useCallback(() => {
+    setActivePanel(null);
+    setSoloMonitor(false);
+  }, []);
+
   const handleFocusSearch = useCallback(() => {
-    setActiveRoute('library');
+    setActivePanel('library');
     setSearchFocusTick((t) => t + 1);
   }, []);
 
   const handleGoToAlbum = useCallback((albumId: number) => {
     setSelectedAlbumId(albumId);
-    setActiveRoute('albums');
+    setActivePanel('albums');
   }, []);
 
   const handleGoToArtist = useCallback((artistId: number) => {
     setSelectedArtistId(artistId);
-    setActiveRoute('artists');
+    setActivePanel('artists');
   }, []);
 
-  useKeyboardShortcuts({ onFocusSearch: handleFocusSearch });
+  useKeyboardShortcuts({
+    activePanel,
+    soloMonitor,
+    onTogglePanel: handleTogglePanel,
+    onCloseActivePanel: handleClosePanel,
+    onExitSoloMonitor: () => setSoloMonitor(false),
+    onReturnToStage: handleReturnToStage,
+    onFocusSearch: handleFocusSearch,
+  });
 
   useEffect(() => {
     let disposeLibrary: (() => void) | undefined;
@@ -81,12 +109,13 @@ export function App() {
     hydrateSettings,
   ]);
 
-  function renderView() {
-    switch (activeRoute) {
+  function renderPanel() {
+    switch (activePanel) {
       case 'home':
         return (
           <HomeView
-            onNavigate={setActiveRoute}
+            onClose={handleClosePanel}
+            onOpenPanel={handleOpenPanel}
             onGoToAlbum={handleGoToAlbum}
             onGoToArtist={handleGoToArtist}
           />
@@ -94,6 +123,7 @@ export function App() {
       case 'library':
         return (
           <LibraryView
+            onClose={handleClosePanel}
             searchFocusTick={searchFocusTick}
             onGoToAlbum={handleGoToAlbum}
             onGoToArtist={handleGoToArtist}
@@ -102,6 +132,7 @@ export function App() {
       case 'albums':
         return (
           <AlbumsView
+            onClose={handleClosePanel}
             initialAlbumId={selectedAlbumId}
             onClearInitialAlbum={() => setSelectedAlbumId(null)}
             onGoToArtist={handleGoToArtist}
@@ -110,6 +141,7 @@ export function App() {
       case 'artists':
         return (
           <ArtistsView
+            onClose={handleClosePanel}
             initialArtistId={selectedArtistId}
             onClearInitialArtist={() => setSelectedArtistId(null)}
             onGoToAlbum={handleGoToAlbum}
@@ -117,25 +149,37 @@ export function App() {
         );
       case 'playlists':
         return (
-          <PlaylistsView onGoToAlbum={handleGoToAlbum} onGoToArtist={handleGoToArtist} />
-        );
-      case 'favourites':
-        return (
-          <FavouritesView onGoToAlbum={handleGoToAlbum} onGoToArtist={handleGoToArtist} />
+          <PlaylistsView
+            onClose={handleClosePanel}
+            onGoToAlbum={handleGoToAlbum}
+            onGoToArtist={handleGoToArtist}
+          />
         );
       case 'settings':
-        return <SettingsView />;
+        return <SettingsView onClose={handleClosePanel} />;
+      case null:
+        return null;
     }
   }
 
   return (
     <AppShell
-      activeRoute={activeRoute}
-      onSelectRoute={setActiveRoute}
-      onGoToAlbum={handleGoToAlbum}
-      onGoToArtist={handleGoToArtist}
-    >
-      {renderView()}
-    </AppShell>
+      activePanel={activePanel}
+      soloMonitor={soloMonitor}
+      onTogglePanel={handleTogglePanel}
+      onReturnToStage={handleReturnToStage}
+      onFocusSearch={handleFocusSearch}
+      stageNode={
+        <StageView
+          soloMonitor={soloMonitor}
+          onToggleSoloMonitor={() => setSoloMonitor((prev) => !prev)}
+          occluded={activePanel !== null}
+          onOpenPanel={handleOpenPanel}
+          onGoToAlbum={handleGoToAlbum}
+          onGoToArtist={handleGoToArtist}
+        />
+      }
+      activePanelNode={renderPanel()}
+    />
   );
 }

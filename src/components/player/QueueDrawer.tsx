@@ -13,6 +13,9 @@ interface QueueDrawerProps {
   onClose: () => void;
 }
 
+/**
+ * Right-docked queue drawer mounted strictly between the 44px TopBar and 80px Transport Deck.
+ */
 export function QueueDrawer({ onClose }: QueueDrawerProps) {
   const items = useQueueStore((s) => s.items);
   const currentIndex = useQueueStore((s) => s.currentIndex);
@@ -27,9 +30,12 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
   return (
     <aside
       aria-label="Play queue"
-      className="flex h-full w-80 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+      className="z-30 flex h-full w-80 shrink-0 flex-col border-l-2 border-[var(--border-subtle)] bg-[var(--bg-surface)]"
     >
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+      <div
+        className="flex shrink-0 items-center justify-between border-b-2 border-[var(--border-subtle)] bg-[var(--bg-base)] px-4"
+        style={{ height: 'var(--panel-header-height)' }}
+      >
         <div className="flex items-center gap-2">
           <h2 className="font-pixel text-[10px] uppercase text-[var(--text-primary)]">QUEUE</h2>
           <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">
@@ -43,9 +49,9 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
             disabled={items.length === 0}
             aria-label="Clear queue"
             title="Clear Queue"
-            className="flex items-center gap-1 border border-[var(--border-subtle)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+            className="pixel-btn h-7 px-2 text-[10px]"
           >
-            <TrashIcon size={12} />
+            <TrashIcon size={11} />
             <span className="font-mono-tech uppercase">Clear</span>
           </button>
           <button
@@ -53,20 +59,20 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
             onClick={onClose}
             aria-label="Close queue"
             title="Close (Esc)"
-            className="border border-[var(--border-subtle)] p-1 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="pixel-btn h-7 w-7 p-0"
           >
-            <CloseIcon size={12} />
+            <CloseIcon size={11} />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {currentTrack && (
           <div className="mb-4">
             <div className="mb-1.5 px-1 font-pixel text-[9px] uppercase text-[var(--text-muted)]">
               ACTIVE
             </div>
-            <div className="pixel-reticle flex items-center gap-2.5 border border-[var(--accent-primary)] bg-[var(--accent-soft)] p-2">
+            <div className="pixel-frame pixel-reticle flex items-center gap-2.5 border-[var(--accent-primary)] bg-[var(--accent-soft)] p-2">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
                 {currentThumb ? (
                   <img src={currentThumb} alt="" className="h-full w-full object-cover" />
@@ -94,11 +100,11 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
         </div>
 
         {items.length === 0 ? (
-          <p className="border border-dashed border-[var(--border-subtle)] px-3 py-8 text-center text-xs text-[var(--text-muted)]">
-            Queue is empty. Click a track to start playback.
+          <p className="border-2 border-dashed border-[var(--border-subtle)] px-3 py-8 text-center font-mono-tech text-xs text-[var(--text-muted)]">
+            Queue empty.
           </p>
         ) : (
-          <ul className="flex flex-col gap-px border border-[var(--border-subtle)] bg-[var(--border-subtle)]">
+          <ul className="pixel-frame divide-y divide-[var(--border-subtle)] bg-[var(--bg-base)]">
             {items.map((track, idx) => {
               const isCurrent = idx === currentIndex;
               return (
@@ -107,7 +113,7 @@ export function QueueDrawer({ onClose }: QueueDrawerProps) {
                   className={`flex items-center gap-2 px-2.5 py-2 transition-colors ${
                     isCurrent
                       ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <button

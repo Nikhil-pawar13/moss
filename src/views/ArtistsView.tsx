@@ -1,16 +1,20 @@
 import { useEffect, useState } from 'react';
+import { ArtistsIcon, BackIcon } from '@/components/icons/PixelIcons';
+import { CartridgePanel } from '@/components/layout/CartridgePanel';
 import { VirtualizedTrackTable } from '@/components/library/TrackTable';
 import { toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
 import type { ArtistSummary, Track } from '@/types/music';
 
 interface ArtistsViewProps {
+  onClose: () => void;
   initialArtistId?: number | null;
   onClearInitialArtist?: () => void;
   onGoToAlbum?: (albumId: number) => void;
 }
 
 export function ArtistsView({
+  onClose,
   initialArtistId = null,
   onClearInitialArtist,
   onGoToAlbum,
@@ -52,66 +56,57 @@ export function ArtistsView({
     }
   }
 
-  if (selectedArtist) {
-    return (
-      <section className="mx-auto flex max-w-5xl flex-col gap-6">
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedArtist(null);
-            setArtistTracks([]);
-          }}
-          className="w-fit rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-        >
-          ← Back to Artists
-        </button>
+  const maxBodyHeight = Math.max(300, window.innerHeight - 280);
 
-        <header className="border-b border-[var(--border-subtle)] pb-5">
-          <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
-            {selectedArtist.name}
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            {selectedArtist.albumCount} album{selectedArtist.albumCount === 1 ? '' : 's'} ·{' '}
-            {selectedArtist.trackCount} track{selectedArtist.trackCount === 1 ? '' : 's'}
+  return (
+    <CartridgePanel
+      title={selectedArtist ? selectedArtist.name : 'ARTISTS'}
+      subtitle={
+        selectedArtist
+          ? `${selectedArtist.albumCount} albums · ${selectedArtist.trackCount} tracks`
+          : `${artists.length} artist${artists.length === 1 ? '' : 's'}`
+      }
+      Icon={ArtistsIcon}
+      onClose={onClose}
+      headerActions={
+        selectedArtist ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedArtist(null);
+              setArtistTracks([]);
+            }}
+            className="pixel-btn h-7 px-2.5 font-mono-tech text-[10px] uppercase"
+          >
+            <BackIcon size={12} />
+            <span>All Artists</span>
+          </button>
+        ) : undefined
+      }
+    >
+      {selectedArtist ? (
+        loadingTracks ? (
+          <p className="p-8 text-center font-mono-tech text-xs text-[var(--text-muted)]">
+            Loading tracks…
           </p>
-        </header>
-
-        {loadingTracks ? (
-          <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading tracks…</p>
         ) : (
           <VirtualizedTrackTable
             tracks={artistTracks}
             sourceContext={`artist:${selectedArtist.id}`}
             onGoToAlbum={onGoToAlbum}
-            maxHeightClass="h-[calc(100vh-300px)] min-h-[240px]"
+            maxBodyHeight={maxBodyHeight}
           />
-        )}
-      </section>
-    );
-  }
-
-  return (
-    <section className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header className="border-b border-[var(--border-subtle)] pb-5">
-        <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
-          COLLECTION // ROSTER
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-          Artists
-        </h1>
-        <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
-          {artists.length} artist{artists.length === 1 ? '' : 's'} indexed
+        )
+      ) : isLoading && artists.length === 0 ? (
+        <p className="p-8 text-center font-mono-tech text-xs text-[var(--text-muted)]">
+          Loading artists…
         </p>
-      </header>
-
-      {isLoading && artists.length === 0 ? (
-        <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading artists…</p>
       ) : artists.length === 0 ? (
-        <div className="rounded-none border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--text-muted)]">
+        <div className="border-2 border-dashed border-[var(--border-strong)] bg-[var(--bg-base)] p-10 text-center font-mono-tech text-xs text-[var(--text-muted)]">
           No artists indexed yet.
         </div>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {artists.map((artist) => {
             const thumb = toAssetUrl(artist.artworkThumbPath);
             return (
@@ -119,16 +114,9 @@ export function ArtistsView({
                 <button
                   type="button"
                   onClick={() => void handleSelectArtist(artist)}
-                  className="flex w-full items-center gap-3 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                  className="pixel-btn w-full justify-start gap-3 p-3 text-left"
                 >
-                  <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-none border border-[var(--border-subtle)] bg-[var(--bg-elevated)] font-[var(--font-mono)] text-xs text-[var(--text-muted)]"
-                    style={
-                      !thumb && artist.dominantHex
-                        ? { backgroundColor: `${artist.dominantHex}26` }
-                        : undefined
-                    }
-                  >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-base)] font-pixel text-xs text-[var(--text-muted)]">
                     {thumb ? (
                       <img src={thumb} alt={artist.name} className="h-full w-full object-cover" />
                     ) : (
@@ -139,9 +127,8 @@ export function ArtistsView({
                     <div className="truncate text-sm font-medium text-[var(--text-primary)]">
                       {artist.name}
                     </div>
-                    <div className="text-xs text-[var(--text-muted)]">
-                      {artist.albumCount} album{artist.albumCount === 1 ? '' : 's'} ·{' '}
-                      {artist.trackCount} track{artist.trackCount === 1 ? '' : 's'}
+                    <div className="font-mono-tech text-[10px] text-[var(--text-muted)]">
+                      {artist.albumCount} alb · {artist.trackCount} trk
                     </div>
                   </div>
                 </button>
@@ -150,6 +137,6 @@ export function ArtistsView({
           })}
         </ul>
       )}
-    </section>
+    </CartridgePanel>
   );
 }

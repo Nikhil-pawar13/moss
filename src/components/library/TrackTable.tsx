@@ -19,6 +19,17 @@ import { useFavouritesStore } from '@/stores/favouritesStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import type { SortColumn, SortDirection, Track } from '@/types/music';
 
+export const ROW_HEIGHT = 52;
+
+/**
+ * Dynamically hugs row count for small lists (no empty dead void) and caps at
+ * `maxAvailableHeight` for huge libraries so virtual scrolling kicks in cleanly.
+ */
+export function computeTrackTableHeight(rowCount: number, maxAvailableHeight: number): number {
+  if (rowCount <= 0) return 0;
+  return Math.min(rowCount * ROW_HEIGHT, Math.max(ROW_HEIGHT, Math.floor(maxAvailableHeight)));
+}
+
 interface VirtualizedTrackTableProps {
   tracks: Track[];
   sourceContext: string;
@@ -33,10 +44,9 @@ interface VirtualizedTrackTableProps {
   onRemovePlaylistItem?: (position: number) => void;
   onGoToAlbum?: (albumId: number) => void;
   onGoToArtist?: (artistId: number) => void;
-  maxHeightClass?: string;
+  /** Maximum body height in pixels before virtual scrolling takes over. */
+  maxBodyHeight?: number;
 }
-
-const ROW_HEIGHT = 52;
 
 export function VirtualizedTrackTable({
   tracks,
@@ -52,7 +62,7 @@ export function VirtualizedTrackTable({
   onRemovePlaylistItem,
   onGoToAlbum,
   onGoToArtist,
-  maxHeightClass = 'h-[calc(100vh-270px)] min-h-[280px]',
+  maxBodyHeight = 460,
 }: VirtualizedTrackTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [menuTarget, setMenuTarget] = useState<TrackContextMenuTarget | null>(null);
@@ -107,13 +117,14 @@ export function VirtualizedTrackTable({
     'text-left font-pixel text-[9px] uppercase text-[var(--text-muted)] hover:text-[var(--text-primary)]';
 
   const hasPlaylistControls = onMoveItem !== undefined || onRemovePlaylistItem !== undefined;
+  const bodyHeight = computeTrackTableHeight(tracks.length, maxBodyHeight);
 
   return (
     <>
-      <div className="overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+      <div className="pixel-frame overflow-hidden bg-[var(--bg-base)]">
         {/* Table header */}
         <div
-          className={`grid items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-base)] px-4 py-2.5 font-pixel text-[9px] uppercase text-[var(--text-muted)] ${
+          className={`grid items-center gap-3 border-b-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 font-pixel text-[9px] uppercase text-[var(--text-muted)] ${
             hasPlaylistControls
               ? 'grid-cols-[36px_minmax(0,2fr)_minmax(0,1.1fr)_56px_36px_54px_86px_32px]'
               : 'grid-cols-[36px_minmax(0,2fr)_minmax(0,1.1fr)_56px_36px_54px_32px]'
@@ -162,9 +173,15 @@ export function VirtualizedTrackTable({
         </div>
 
         {tracks.length === 0 ? (
-          <p className="p-10 text-center text-sm text-[var(--text-muted)]">{emptyMessage}</p>
+          <p className="p-8 text-center font-mono-tech text-xs text-[var(--text-muted)]">
+            {emptyMessage}
+          </p>
         ) : (
-          <div ref={scrollRef} className={`${maxHeightClass} overflow-y-auto`}>
+          <div
+            ref={scrollRef}
+            className="overflow-y-auto"
+            style={{ height: `${bodyHeight}px` }}
+          >
             <div
               className="relative w-full"
               style={{ height: `${virtualizer.getTotalSize()}px` }}
@@ -225,7 +242,7 @@ export function VirtualizedTrackTable({
                       className="flex min-w-0 items-center gap-3 text-left"
                     >
                       <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
                         style={
                           !thumb && track.dominantHex
                             ? { backgroundColor: `${track.dominantHex}22` }
@@ -258,7 +275,7 @@ export function VirtualizedTrackTable({
                       {track.albumTitle ?? '—'}
                     </span>
 
-                    <span className="w-fit border border-[var(--border-subtle)] bg-[var(--bg-base)] px-1.5 py-0.5 font-pixel text-[8px] uppercase text-[var(--text-secondary)]">
+                    <span className="w-fit border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-pixel text-[8px] uppercase text-[var(--text-secondary)]">
                       {badge ?? '—'}
                     </span>
 
@@ -293,7 +310,7 @@ export function VirtualizedTrackTable({
                               onClick={() => onMoveItem(idx, idx - 1)}
                               disabled={idx === 0}
                               aria-label={`Move ${track.title} up`}
-                              className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-25"
+                              className="pixel-btn h-6 w-6 p-0 text-[var(--text-muted)]"
                             >
                               <ArrowUpIcon size={11} />
                             </button>
@@ -302,7 +319,7 @@ export function VirtualizedTrackTable({
                               onClick={() => onMoveItem(idx, idx + 1)}
                               disabled={idx === tracks.length - 1}
                               aria-label={`Move ${track.title} down`}
-                              className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-25"
+                              className="pixel-btn h-6 w-6 p-0 text-[var(--text-muted)]"
                             >
                               <ArrowDownIcon size={11} />
                             </button>
@@ -313,7 +330,7 @@ export function VirtualizedTrackTable({
                             type="button"
                             onClick={() => onRemovePlaylistItem(playlistPos)}
                             aria-label={`Remove ${track.title} from playlist`}
-                            className="border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
+                            className="pixel-btn h-6 w-6 p-0 text-[var(--text-muted)] hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
                           >
                             <CloseIcon size={10} />
                           </button>

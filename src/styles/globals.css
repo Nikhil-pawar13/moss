@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./pixel.css";
 
 @layer base {
   *,
@@ -31,7 +32,7 @@
   }
 
   :focus-visible {
-    outline: 1px solid var(--accent-primary);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
 }
@@ -53,20 +54,9 @@
 /* Subtle 1px architectural pixel grid (<= 0.04 opacity) */
 .bg-pixel-grid {
   background-image:
-    linear-gradient(to right, rgba(242, 240, 236, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(242, 240, 236, 0.032) 1px, transparent 1px);
+    linear-gradient(to right, rgba(242, 240, 236, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(242, 240, 236, 0.03) 1px, transparent 1px);
   background-size: 24px 24px;
-}
-
-/* Ultra-fine scanlines scoped strictly to Now Playing backdrop */
-.now-playing-scanlines {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.025) 0px,
-    rgba(255, 255, 255, 0.025) 1px,
-    transparent 1px,
-    transparent 3px
-  );
 }
 
 /* Minimal 4px corner pixel reticle brackets */
@@ -85,15 +75,15 @@
 }
 
 .pixel-reticle::before {
-  top: -1px;
-  left: -1px;
+  top: -2px;
+  left: -2px;
   border-top: 2px solid var(--reticle-color, var(--accent-primary));
   border-left: 2px solid var(--reticle-color, var(--accent-primary));
 }
 
 .pixel-reticle::after {
-  right: -1px;
-  bottom: -1px;
+  right: -2px;
+  bottom: -2px;
   border-right: 2px solid var(--reticle-color, var(--accent-primary));
   border-bottom: 2px solid var(--reticle-color, var(--accent-primary));
 }
@@ -137,36 +127,6 @@
 .moss-eq-pip.paused > span {
   animation: none;
   transform: scaleY(0.35);
-}
-
-/* Custom hairline range sliders (seek & volume) */
-input[type='range'].moss-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type='range'].moss-slider::-webkit-slider-runnable-track {
-  height: 3px;
-  background: var(--border-subtle);
-  border-radius: 0px;
-}
-
-input[type='range'].moss-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 8px;
-  height: 12px;
-  margin-top: -4.5px;
-  background: var(--slider-accent, var(--accent-primary));
-  border: 1px solid var(--bg-base);
-  border-radius: 0px;
-}
-
-input[type='range'].moss-slider:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
 }
 
 /* Crisp dark scrollbars */

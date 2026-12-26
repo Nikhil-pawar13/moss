@@ -9,6 +9,10 @@ export type NavRoute =
   | 'favourites'
   | 'settings';
 
+export type PanelId = 'home' | 'library' | 'albums' | 'artists' | 'playlists' | 'settings';
+
+export type StageMode = 'ruins' | 'bars' | 'wave' | 'matrix' | 'still';
+
 export type RepeatMode = 'off' | 'all' | 'one';
 
 export type PlaybackStatus = 'stopped' | 'loading' | 'playing' | 'paused';

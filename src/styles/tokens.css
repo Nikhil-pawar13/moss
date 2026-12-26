@@ -1,13 +1,14 @@
 :root {
-  /* Core obsidian surfaces */
+  /* Core obsidian surfaces (strictly monochrome charcoal/graphite) */
   --bg-base: #0A0A0C;
-  --bg-surface: #111114;
-  --bg-elevated: #19191F;
-  --bg-hover: #222228;
+  --bg-surface: #111115;
+  --bg-elevated: #18181D;
+  --bg-hover: #212128;
 
-  /* Crisp hairline borders */
+  /* Crisp hairline pixel borders */
   --border-subtle: #2A2A33;
-  --border-strong: #3A3A46;
+  --border-strong: #3E3E4B;
+  --border-bright: #585869;
 
   /* Typography colors */
   --text-primary: #F2F0EC;
@@ -19,7 +20,7 @@
   --accent-secondary: #FA243C;
   --accent-soft: rgba(255, 78, 107, 0.12);
 
-  /* Restrained retro-Apple brand micro-bar (used solely in sidebar wordmark) */
+  /* Restrained retro-Apple brand micro-bar (used solely in TopBar wordmark) */
   --stripe-green: #61BB46;
   --stripe-yellow: #FDB827;
   --stripe-orange: #F5821F;
@@ -32,11 +33,8 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'Liberation Mono', Menlo, monospace;
   --font-pixel: 'Silkscreen', ui-monospace, monospace;
 
-  /* Sharp architectural radii */
-  --radius-none: 0px;
-  --radius-xs: 2px;
-
-  /* Layout metrics */
-  --sidebar-width: 228px;
-  --player-bar-height: 76px;
+  /* Deck-First Pixel OS layout metrics (strict 8px/4px grid) */
+  --topbar-height: 44px;
+  --transport-height: 80px;
+  --panel-header-height: 48px;
 }

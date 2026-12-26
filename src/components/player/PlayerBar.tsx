@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
+  ArrowUpIcon,
   CloseIcon,
   DiscIcon,
-  ExpandIcon,
   HeartFilledIcon,
   HeartOutlineIcon,
   NextIcon,
@@ -23,7 +23,18 @@ import { useFavouritesStore } from '@/stores/favouritesStore';
 import { usePlaybackClockStore } from '@/stores/playbackClockStore';
 import { usePlayerStore } from '@/stores/playerStore';
 
-export function PlayerBar() {
+interface PlayerBarProps {
+  showReturnToStageArt: boolean;
+  onReturnToStage: () => void;
+}
+
+/**
+ * ONE authoritative, permanently uncovered 80px bottom Transport Deck.
+ * Context-aware left track block:
+ * - On the Two-Bay Stage: omits duplicate artwork and shows crisp playback status pip.
+ * - When a Cartridge Panel or Solo Monitor is active: shows 44x44 Return-to-Stage art button.
+ */
+export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarProps) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
   const volume = usePlayerStore((s) => s.volume);
@@ -40,7 +51,6 @@ export function PlayerBar() {
   const next = usePlayerStore((s) => s.next);
   const previous = usePlayerStore((s) => s.previous);
   const seek = usePlayerStore((s) => s.seek);
-  const toggleNowPlaying = usePlayerStore((s) => s.toggleNowPlaying);
   const toggleQueueDrawer = usePlayerStore((s) => s.toggleQueueDrawer);
   const clearError = usePlayerStore((s) => s.clearError);
 
@@ -55,8 +65,9 @@ export function PlayerBar() {
 
   const effectivePositionMs = dragMs ?? positionMs;
   const effectiveDurationMs = durationMs > 0 ? durationMs : currentTrack?.durationMs ?? 0;
-  const progressPct =
+  const seekPct =
     effectiveDurationMs > 0 ? Math.min(100, (effectivePositionMs / effectiveDurationMs) * 100) : 0;
+  const volumePct = muted ? 0 : Math.min(100, Math.max(0, volume * 100));
   const thumbUrl = toAssetUrl(currentTrack?.artworkThumbPath);
 
   function commitSeek() {
@@ -72,14 +83,17 @@ export function PlayerBar() {
 
   return (
     <footer
-      aria-label="Player bar"
-      className="relative flex shrink-0 items-center justify-between gap-6 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4"
-      style={{ height: 'var(--player-bar-height)' }}
+      aria-label="Transport deck"
+      className="relative z-40 grid shrink-0 items-center gap-6 border-t-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4"
+      style={{
+        height: 'var(--transport-height)',
+        gridTemplateColumns: '1fr minmax(360px, 1.45fr) 1fr',
+      }}
     >
       {lastError && (
         <div
           role="alert"
-          className="absolute -top-9 left-4 right-4 z-30 flex items-center justify-between border border-[var(--accent-secondary)] bg-[var(--bg-elevated)] px-3 py-1 font-mono-tech text-[11px] text-[var(--text-primary)]"
+          className="absolute -top-9 left-4 right-4 z-50 flex items-center justify-between border-2 border-[var(--accent-secondary)] bg-[var(--bg-elevated)] px-3 py-1 font-mono-tech text-[11px] text-[var(--text-primary)]"
         >
           <span className="truncate">
             {lastError.code}: {lastError.message}
@@ -95,31 +109,66 @@ export function PlayerBar() {
         </div>
       )}
 
-      {/* Track metadata slot with hover expand overlay */}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <button
-          type="button"
-          onClick={toggleNowPlaying}
-          aria-label="Open full-screen Now Playing"
-          title="Open Now Playing (F)"
-          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] transition-colors hover:border-[var(--accent-primary)]"
-        >
-          {thumbUrl ? (
-            <img src={thumbUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <DiscIcon size={20} />
-          )}
-          <span className="absolute inset-0 flex items-center justify-center bg-[#0A0A0C]/70 text-[var(--text-primary)] opacity-0 transition-opacity group-hover:opacity-100">
-            <ExpandIcon size={14} />
-          </span>
-        </button>
+      {/* Left: Context-aware indicator OR Return-to-Stage 44x44 artwork button */}
+      <div className="flex min-w-0 items-center gap-3">
+        {showReturnToStageArt ? (
+          <button
+            type="button"
+            onClick={onReturnToStage}
+            aria-label="Return to Stage"
+            title="Return to Stage (Esc)"
+            className="group relative flex h-[44px] w-[44px] shrink-0 items-center justify-center overflow-hidden border-2 border-[var(--border-strong)] bg-[#111114] text-[var(--text-muted)] transition-colors hover:border-[var(--accent-primary)]"
+          >
+            {thumbUrl ? (
+              <img
+                src={thumbUrl}
+                alt=""
+                className="block h-full w-full object-cover"
+                style={{ imageRendering: 'auto' }}
+              />
+            ) : (
+              <DiscIcon size={18} />
+            )}
+            {/* Subtle corner pixel badge signalling Stage return */}
+            <span
+              aria-hidden="true"
+              className="absolute bottom-0 right-0 flex h-3.5 w-3.5 items-center justify-center border-l border-t border-[var(--border-strong)] bg-[#0A0A0C] text-[var(--accent-primary)]"
+            >
+              <ArrowUpIcon size={9} />
+            </span>
+            {/* Hover affordance overlay */}
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-[#0A0A0C]/80 text-[var(--text-primary)] opacity-0 transition-opacity group-hover:opacity-100"
+            >
+              <ArrowUpIcon size={11} className="text-[var(--accent-primary)]" />
+              <span className="font-pixel text-[6px] uppercase">STAGE</span>
+            </span>
+          </button>
+        ) : (
+          <div
+            data-testid="playerbar-status-pip"
+            aria-label={status === 'playing' ? 'Playing' : 'Paused'}
+            className="flex h-6 w-6 shrink-0 items-center justify-center"
+          >
+            {status === 'playing' ? (
+              <span className="moss-eq-pip">
+                <span />
+                <span />
+                <span />
+              </span>
+            ) : (
+              <span className="block h-2.5 w-2.5 bg-[var(--border-bright)]" />
+            )}
+          </div>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-[var(--text-primary)]">
             {currentTrack?.title ?? 'Nothing playing'}
           </div>
           <div className="truncate text-xs text-[var(--text-secondary)]">
-            {currentTrack?.artistName ?? (currentTrack ? 'Unknown Artist' : 'Select a track')}
+            {currentTrack?.artistName ?? (currentTrack ? 'Unknown Artist' : 'Stage ready')}
           </div>
         </div>
 
@@ -134,19 +183,19 @@ export function PlayerBar() {
             }
             aria-pressed={isCurrentFav}
             title="Favourite (L)"
-            className={`shrink-0 p-1.5 transition-colors ${
+            className={`pixel-btn h-8 w-8 shrink-0 p-0 ${
               isCurrentFav
-                ? 'text-[var(--accent-primary)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'pixel-btn-active text-[var(--accent-primary)]'
+                : 'text-[var(--text-muted)]'
             }`}
           >
-            {isCurrentFav ? <HeartFilledIcon size={15} /> : <HeartOutlineIcon size={15} />}
+            {isCurrentFav ? <HeartFilledIcon size={14} /> : <HeartOutlineIcon size={14} />}
           </button>
         )}
       </div>
 
-      {/* Transport & hairline scrubber */}
-      <div className="flex flex-[1.5] flex-col items-center gap-1.5">
+      {/* Center: pixel-skeleton transport + segmented pixel-block seek bar */}
+      <div className="flex flex-col items-center gap-1.5">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -154,69 +203,75 @@ export function PlayerBar() {
             aria-label="Toggle shuffle"
             aria-pressed={shuffleEnabled}
             title="Shuffle (S)"
-            className={`border p-1.5 transition-colors ${
+            className={`pixel-btn h-7 w-7 p-0 ${
               shuffleEnabled
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'pixel-btn-active text-[var(--accent-primary)]'
+                : 'text-[var(--text-muted)]'
             }`}
           >
-            <ShuffleIcon size={14} />
+            <ShuffleIcon size={13} />
           </button>
+
           <button
             type="button"
             onClick={() => void previous()}
             disabled={!currentTrack}
             aria-label="Previous track"
             title="Previous (P)"
-            className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+            className="pixel-btn h-7 w-7 p-0 text-[var(--text-secondary)]"
           >
-            <PrevIcon size={16} />
+            <PrevIcon size={14} />
           </button>
+
           <button
             type="button"
             onClick={() => void togglePlayPause()}
             disabled={!currentTrack}
             aria-label={status === 'playing' ? 'Pause' : 'Play'}
             title="Play / Pause (Space)"
-            className="flex h-8 w-11 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] transition-colors hover:border-[var(--accent-primary)] disabled:opacity-35"
+            className={`pixel-btn h-9 w-12 p-0 ${status === 'playing' ? 'pixel-btn-accent' : ''}`}
           >
             {status === 'playing' ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
           </button>
+
           <button
             type="button"
             onClick={() => void next()}
             disabled={!currentTrack}
             aria-label="Next track"
             title="Next (N)"
-            className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35"
+            className="pixel-btn h-7 w-7 p-0 text-[var(--text-secondary)]"
           >
-            <NextIcon size={16} />
+            <NextIcon size={14} />
           </button>
+
           <button
             type="button"
             onClick={cycleRepeatMode}
             aria-label={`Repeat mode: ${repeatMode}`}
             title={`Repeat: ${repeatMode} (R)`}
-            className={`border p-1.5 transition-colors ${
+            className={`pixel-btn h-7 w-7 p-0 ${
               repeatMode !== 'off'
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                ? 'pixel-btn-active text-[var(--accent-primary)]'
+                : 'text-[var(--text-muted)]'
             }`}
           >
-            {repeatMode === 'one' ? <RepeatOneIcon size={14} /> : <RepeatIcon size={14} />}
+            {repeatMode === 'one' ? <RepeatOneIcon size={13} /> : <RepeatIcon size={13} />}
           </button>
         </div>
 
-        <div className="flex w-full max-w-md items-center gap-2.5">
-          <span className="font-mono-tech w-10 text-right text-[11px] text-[var(--text-muted)]">
+        <div className="flex w-full max-w-lg items-center gap-2.5">
+          <span className="font-mono-tech w-11 text-right text-[11px] text-[var(--text-secondary)]">
             {formatDuration(effectivePositionMs / 1000)}
           </span>
-          <div className="relative flex flex-1 items-center">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute left-0 top-1/2 h-[3px] -translate-y-1/2 bg-[var(--accent-primary)]"
-              style={{ width: `${progressPct}%` }}
-            />
+
+          <div className="pixel-seg-bar flex-1">
+            <div className="pixel-seg-track">
+              <div className="pixel-seg-fill" style={{ width: `${seekPct}%` }} />
+              {currentTrack && (
+                <div className="pixel-seg-needle" style={{ left: `${seekPct}%` }} />
+              )}
+            </div>
             <input
               type="range"
               min={0}
@@ -229,61 +284,68 @@ export function PlayerBar() {
               onTouchEnd={commitSeek}
               onKeyUp={commitSeek}
               aria-label="Seek position"
-              className="moss-slider relative z-10 w-full"
+              className="pixel-seg-input"
             />
           </div>
-          <span className="font-mono-tech w-10 text-[11px] text-[var(--text-muted)]">
+
+          <span className="font-mono-tech w-11 text-[11px] text-[var(--text-muted)]">
             {formatDuration(effectiveDurationMs / 1000)}
           </span>
         </div>
       </div>
 
-      {/* Volume, Queue, Fullscreen */}
-      <div className="flex flex-1 items-center justify-end gap-2">
+      {/* Right: Segmented pixel volume bar + Mute + Queue drawer toggle */}
+      <div className="flex items-center justify-end gap-2.5">
         <button
           type="button"
           onClick={() => void commitToggleMute()}
           aria-label={muted ? 'Unmute' : 'Mute'}
           aria-pressed={muted}
           title="Mute (M)"
-          className={`p-1.5 transition-colors ${
-            muted ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          className={`pixel-btn h-7 w-7 p-0 ${
+            muted ? 'pixel-btn-active text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
           }`}
         >
-          <VolumeIcon size={15} />
+          <VolumeIcon size={14} />
         </button>
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={muted ? 0 : volume}
-          onChange={(e) => void commitVolume(Number(e.target.value))}
-          aria-label="Volume"
-          className="moss-slider w-20"
-        />
+
+        <div className="pixel-seg-bar w-24">
+          <div className="pixel-seg-track">
+            <div className="pixel-seg-fill" style={{ width: `${volumePct}%` }} />
+            <div className="pixel-seg-needle" style={{ left: `${volumePct}%` }} />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={muted ? 0 : volume}
+            onChange={(e) => void commitVolume(Number(e.target.value))}
+            aria-label="Volume"
+            className="pixel-seg-input"
+          />
+        </div>
+
+        <span className="font-mono-tech w-8 text-right text-[10px] text-[var(--text-muted)]">
+          {Math.round(volumePct)}%
+        </span>
+
+        <div aria-hidden="true" className="pixel-rule-v mx-0.5 h-5" />
+
         <button
           type="button"
           onClick={toggleQueueDrawer}
           aria-label="Toggle queue"
           aria-pressed={queueDrawerOpen}
           title="Queue"
-          className={`border p-1.5 transition-colors ${
+          className={`pixel-btn h-8 px-2.5 text-[11px] ${
             queueDrawerOpen
-              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              ? 'pixel-btn-active text-[var(--accent-primary)]'
+              : 'text-[var(--text-secondary)]'
           }`}
         >
-          <QueueIcon size={15} />
-        </button>
-        <button
-          type="button"
-          onClick={toggleNowPlaying}
-          aria-label="Full-screen Now Playing"
-          title="Full-Screen Now Playing (F)"
-          className="border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5 text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-        >
-          <ExpandIcon size={15} />
+          <QueueIcon size={14} />
+          <span className="font-pixel hidden text-[8px] uppercase xl:inline">QUEUE</span>
         </button>
       </div>
     </footer>

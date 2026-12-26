@@ -3,8 +3,10 @@ import {
   clampSurfaceTint,
   contrastRatio,
   DEFAULT_ACCENT_HEX,
+  deriveStagePalette,
   ensureContrastAccent,
   parseHex,
+  relativeLuminance,
 } from '@/lib/color';
 
 const BG_OBSIDIAN: [number, number, number] = [10, 10, 12];
@@ -48,5 +50,38 @@ describe('color contrast and clamping utilities', () => {
     // Already-bright saturated color remains contrast-safe.
     const safeCoral = ensureContrastAccent('#FF4E6B');
     expect(contrastRatio(parseHex(safeCoral)!, BG_OBSIDIAN)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('derives strictly luminance-clamped 3-stop stage palettes for all edge inputs', () => {
+    const cases: Array<[string | null | undefined, string | null | undefined]> = [
+      ['#FFFFFF', '#FFFFFF'],
+      ['#000000', '#000000'],
+      ['#00FF00', '#FF00FF'],
+      ['invalid', '???'],
+      [null, undefined],
+      ['#1F4E8C', '#E06040'],
+    ];
+
+    for (const [dom, acc] of cases) {
+      const palette = deriveStagePalette(dom, acc);
+      const skyRgb = parseHex(palette.skyDeep);
+      const midRgb = parseHex(palette.ruinMid);
+      const sigRgb = parseHex(palette.signalAccent);
+
+      expect(skyRgb).not.toBeNull();
+      expect(midRgb).not.toBeNull();
+      expect(sigRgb).not.toBeNull();
+
+      const skyLuma = relativeLuminance(skyRgb!);
+      const midLuma = relativeLuminance(midRgb!);
+
+      expect(skyLuma).toBeLessThanOrEqual(0.12);
+      expect(midLuma).toBeGreaterThanOrEqual(0.14);
+      expect(midLuma).toBeLessThanOrEqual(0.22);
+      expect(contrastRatio(sigRgb!, BG_OBSIDIAN)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Invalid/null inputs deterministically fall back identically.
+    expect(deriveStagePalette(null, null)).toEqual(deriveStagePalette('zzz', 'not-hex'));
   });
 });

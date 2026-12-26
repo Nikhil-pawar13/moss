@@ -2,9 +2,100 @@ import { useEffect } from 'react';
 import { useFavouritesStore } from '@/stores/favouritesStore';
 import { usePlaybackClockStore } from '@/stores/playbackClockStore';
 import { usePlayerStore } from '@/stores/playerStore';
+import type { PanelId } from '@/types/music';
 
 const SEEK_STEP_MS = 5000;
 const VOLUME_STEP = 0.05;
+
+export const PANEL_KEY_MAP: Readonly<Record<string, PanelId>> = {
+  '1': 'home',
+  '2': 'library',
+  '3': 'albums',
+  '4': 'artists',
+  '5': 'playlists',
+};
+
+export interface ShortcutKeyInput {
+  key: string;
+  code: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  isEditable?: boolean;
+}
+
+export type ShortcutAction =
+  | { type: 'none' }
+  | { type: 'escape' }
+  | { type: 'focus-search' }
+  | { type: 'toggle-panel'; panel: PanelId }
+  | { type: 'return-to-stage' }
+  | { type: 'toggle-play' }
+  | { type: 'seek-delta'; deltaMs: number }
+  | { type: 'volume-delta'; delta: number }
+  | { type: 'next' }
+  | { type: 'previous' }
+  | { type: 'toggle-mute' }
+  | { type: 'toggle-shuffle' }
+  | { type: 'cycle-repeat' }
+  | { type: 'toggle-favourite' };
+
+/**
+ * Pure shortcut resolver used by the global listener and unit tests.
+ */
+export function resolveShortcutAction(input: ShortcutKeyInput): ShortcutAction {
+  const lowerKey = input.key.toLowerCase();
+  const ctrl = Boolean(input.ctrlKey);
+  const meta = Boolean(input.metaKey);
+  const alt = Boolean(input.altKey);
+  const shift = Boolean(input.shiftKey);
+
+  if (input.key === 'Escape') {
+    return { type: 'escape' };
+  }
+
+  // Strictly ignore all other shortcuts inside inputs, textareas, selects, or contentEditable.
+  if (input.isEditable) {
+    return { type: 'none' };
+  }
+
+  if ((ctrl || meta) && lowerKey === 'k') {
+    return { type: 'focus-search' };
+  }
+
+  if ((ctrl || alt) && input.code === 'ArrowUp') {
+    return { type: 'volume-delta', delta: VOLUME_STEP };
+  }
+  if ((ctrl || alt) && input.code === 'ArrowDown') {
+    return { type: 'volume-delta', delta: -VOLUME_STEP };
+  }
+
+  if (ctrl || meta || alt) {
+    return { type: 'none' };
+  }
+
+  const mappedPanel = PANEL_KEY_MAP[input.key];
+  if (mappedPanel) {
+    return { type: 'toggle-panel', panel: mappedPanel };
+  }
+
+  if (input.key === '/') return { type: 'focus-search' };
+  if (input.code === 'Space') return { type: 'toggle-play' };
+  if (shift && input.code === 'ArrowRight') return { type: 'next' };
+  if (shift && input.code === 'ArrowLeft') return { type: 'previous' };
+  if (input.code === 'ArrowLeft') return { type: 'seek-delta', deltaMs: -SEEK_STEP_MS };
+  if (input.code === 'ArrowRight') return { type: 'seek-delta', deltaMs: SEEK_STEP_MS };
+  if (lowerKey === 'n') return { type: 'next' };
+  if (lowerKey === 'p') return { type: 'previous' };
+  if (lowerKey === 'm') return { type: 'toggle-mute' };
+  if (lowerKey === 's') return { type: 'toggle-shuffle' };
+  if (lowerKey === 'r') return { type: 'cycle-repeat' };
+  if (lowerKey === 'l') return { type: 'toggle-favourite' };
+  if (lowerKey === 'f') return { type: 'return-to-stage' };
+
+  return { type: 'none' };
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -14,104 +105,119 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 interface KeyboardShortcutOptions {
+  activePanel: PanelId | null;
+  soloMonitor?: boolean;
+  onTogglePanel: (panel: PanelId) => void;
+  onCloseActivePanel: () => void;
+  onExitSoloMonitor?: () => void;
+  onReturnToStage: () => void;
   onFocusSearch: () => void;
 }
 
-/**
- * Input-safe global keyboard shortcuts for Moss Desktop.
- * Strictly ignored while focus is inside `<input>`, `<textarea>`, `<select>`, or `contentEditable`.
- */
-export function useKeyboardShortcuts({ onFocusSearch }: KeyboardShortcutOptions) {
+export function useKeyboardShortcuts({
+  activePanel,
+  soloMonitor = false,
+  onTogglePanel,
+  onCloseActivePanel,
+  onExitSoloMonitor,
+  onReturnToStage,
+  onFocusSearch,
+}: KeyboardShortcutOptions) {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      // Allow Escape even if triggered in non-input overlays (context menu stops propagation first).
-      if (event.key === 'Escape') {
-        const player = usePlayerStore.getState();
-        if (player.queueDrawerOpen) {
-          event.preventDefault();
-          player.setQueueDrawerOpen(false);
-        } else if (player.nowPlayingOpen) {
-          event.preventDefault();
-          player.setNowPlayingOpen(false);
-        }
-        return;
-      }
+      const action = resolveShortcutAction({
+        key: event.key,
+        code: event.code,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        isEditable: isEditableTarget(event.target),
+      });
 
-      if (isEditableTarget(event.target)) return;
+      if (action.type === 'none') return;
 
-      const lowerKey = event.key.toLowerCase();
       const player = usePlayerStore.getState();
 
-      // Ctrl+K focuses search in Library.
-      if ((event.ctrlKey || event.metaKey) && lowerKey === 'k') {
-        event.preventDefault();
-        onFocusSearch();
-        return;
-      }
-
-      // Ctrl/Alt + ArrowUp/Down adjusts volume ±5% without hijacking plain scroll.
-      if ((event.ctrlKey || event.altKey) && event.code === 'ArrowUp') {
-        event.preventDefault();
-        void player.commitVolume(player.volume + VOLUME_STEP);
-        return;
-      }
-      if ((event.ctrlKey || event.altKey) && event.code === 'ArrowDown') {
-        event.preventDefault();
-        void player.commitVolume(player.volume - VOLUME_STEP);
-        return;
-      }
-
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-
-      if (event.key === '/') {
-        event.preventDefault();
-        onFocusSearch();
-      } else if (event.code === 'Space') {
-        event.preventDefault();
-        void player.togglePlayPause();
-      } else if (event.shiftKey && event.code === 'ArrowRight') {
-        event.preventDefault();
-        void player.next();
-      } else if (event.shiftKey && event.code === 'ArrowLeft') {
-        event.preventDefault();
-        void player.previous();
-      } else if (event.code === 'ArrowLeft') {
-        event.preventDefault();
-        const pos = usePlaybackClockStore.getState().positionMs;
-        void player.seek(Math.max(0, pos - SEEK_STEP_MS));
-      } else if (event.code === 'ArrowRight') {
-        event.preventDefault();
-        const { positionMs, durationMs } = usePlaybackClockStore.getState();
-        const nextPos =
-          durationMs > 0 ? Math.min(durationMs, positionMs + SEEK_STEP_MS) : positionMs + SEEK_STEP_MS;
-        void player.seek(nextPos);
-      } else if (lowerKey === 'n') {
-        event.preventDefault();
-        void player.next();
-      } else if (lowerKey === 'p') {
-        event.preventDefault();
-        void player.previous();
-      } else if (lowerKey === 'm') {
-        event.preventDefault();
-        void player.commitToggleMute();
-      } else if (lowerKey === 's') {
-        event.preventDefault();
-        player.toggleShuffle();
-      } else if (lowerKey === 'r') {
-        event.preventDefault();
-        player.cycleRepeatMode();
-      } else if (lowerKey === 'l') {
-        if (player.currentTrack) {
+      switch (action.type) {
+        case 'escape':
+          if (player.queueDrawerOpen) {
+            event.preventDefault();
+            player.setQueueDrawerOpen(false);
+          } else if (activePanel !== null) {
+            event.preventDefault();
+            onCloseActivePanel();
+          } else if (soloMonitor && onExitSoloMonitor) {
+            event.preventDefault();
+            onExitSoloMonitor();
+          }
+          break;
+        case 'focus-search':
           event.preventDefault();
-          void useFavouritesStore.getState().toggleFavourite(player.currentTrack.id);
+          onFocusSearch();
+          break;
+        case 'toggle-panel':
+          event.preventDefault();
+          onTogglePanel(action.panel);
+          break;
+        case 'return-to-stage':
+          event.preventDefault();
+          player.setQueueDrawerOpen(false);
+          onReturnToStage();
+          break;
+        case 'toggle-play':
+          event.preventDefault();
+          void player.togglePlayPause();
+          break;
+        case 'seek-delta': {
+          event.preventDefault();
+          const { positionMs, durationMs } = usePlaybackClockStore.getState();
+          const nextPos = Math.max(0, positionMs + action.deltaMs);
+          void player.seek(durationMs > 0 ? Math.min(durationMs, nextPos) : nextPos);
+          break;
         }
-      } else if (lowerKey === 'f') {
-        event.preventDefault();
-        player.toggleNowPlaying();
+        case 'volume-delta':
+          event.preventDefault();
+          void player.commitVolume(player.volume + action.delta);
+          break;
+        case 'next':
+          event.preventDefault();
+          void player.next();
+          break;
+        case 'previous':
+          event.preventDefault();
+          void player.previous();
+          break;
+        case 'toggle-mute':
+          event.preventDefault();
+          void player.commitToggleMute();
+          break;
+        case 'toggle-shuffle':
+          event.preventDefault();
+          player.toggleShuffle();
+          break;
+        case 'cycle-repeat':
+          event.preventDefault();
+          player.cycleRepeatMode();
+          break;
+        case 'toggle-favourite':
+          if (player.currentTrack) {
+            event.preventDefault();
+            void useFavouritesStore.getState().toggleFavourite(player.currentTrack.id);
+          }
+          break;
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onFocusSearch]);
+  }, [
+    activePanel,
+    soloMonitor,
+    onTogglePanel,
+    onCloseActivePanel,
+    onExitSoloMonitor,
+    onReturnToStage,
+    onFocusSearch,
+  ]);
 }

@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { getAppInfo, getSettings, IpcError, isTauriRuntime, setSetting } from '@/lib/ipc';
-import type { AppInfo, SettingsMap, VisualizerMode } from '@/types/music';
+import type { AppInfo, SettingsMap, StageMode, VisualizerMode } from '@/types/music';
 
 interface SettingsState {
   appInfo: AppInfo | null;
   settings: SettingsMap;
+  stageMode: StageMode;
   visualizerEnabled: boolean;
   visualizerMode: VisualizerMode;
   ipcAvailable: boolean;
@@ -16,8 +17,22 @@ interface SettingsState {
   loadAppInfo: () => Promise<void>;
   loadSettings: () => Promise<void>;
   updateSetting: (key: string, value: string) => Promise<boolean>;
+  setStageMode: (mode: StageMode) => Promise<void>;
   setVisualizerEnabled: (enabled: boolean) => Promise<void>;
   setVisualizerMode: (mode: VisualizerMode) => Promise<void>;
+}
+
+function parseStageMode(value: string | undefined): StageMode {
+  if (
+    value === 'ruins' ||
+    value === 'bars' ||
+    value === 'wave' ||
+    value === 'matrix' ||
+    value === 'still'
+  ) {
+    return value;
+  }
+  return 'ruins';
 }
 
 function parseVisualizerMode(value: string | undefined): VisualizerMode {
@@ -35,6 +50,7 @@ function formatIpcError(error: unknown): string {
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   appInfo: null,
   settings: {},
+  stageMode: 'ruins',
   visualizerEnabled: false,
   visualizerMode: 'bars',
   ipcAvailable: isTauriRuntime(),
@@ -56,6 +72,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       set({
         appInfo,
         settings,
+        stageMode: parseStageMode(settings.stage_mode),
         visualizerEnabled: settings.visualizer_enabled === 'true',
         visualizerMode: parseVisualizerMode(settings.visualizer_mode),
         isLoading: false,
@@ -121,6 +138,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch (error: unknown) {
       set({ error: formatIpcError(error), isSaving: false });
       return false;
+    }
+  },
+
+  setStageMode: async (mode) => {
+    set({ stageMode: mode });
+    if (isTauriRuntime()) {
+      await get().updateSetting('stage_mode', mode);
     }
   },
 

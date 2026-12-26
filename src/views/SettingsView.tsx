@@ -1,20 +1,29 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { FolderIcon, RefreshIcon, TrashIcon, VisualizerIcon } from '@/components/icons/PixelIcons';
+import {
+  FolderIcon,
+  RefreshIcon,
+  SettingsIcon,
+  TrashIcon,
+  VisualizerIcon,
+} from '@/components/icons/PixelIcons';
+import { CartridgePanel } from '@/components/layout/CartridgePanel';
 import { clearPlayHistory } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import type { VisualizerMode } from '@/types/music';
+import type { StageMode } from '@/types/music';
 
-const VISUALIZER_MODES: readonly VisualizerMode[] = ['bars', 'wave', 'matrix'];
+interface SettingsViewProps {
+  onClose: () => void;
+}
 
-export function SettingsView() {
+const STAGE_MODES: readonly StageMode[] = ['ruins', 'bars', 'wave', 'matrix', 'still'];
+
+export function SettingsView({ onClose }: SettingsViewProps) {
   const appInfo = useSettingsStore((s) => s.appInfo);
   const settings = useSettingsStore((s) => s.settings);
-  const visualizerEnabled = useSettingsStore((s) => s.visualizerEnabled);
-  const visualizerMode = useSettingsStore((s) => s.visualizerMode);
-  const setVisualizerEnabled = useSettingsStore((s) => s.setVisualizerEnabled);
-  const setVisualizerMode = useSettingsStore((s) => s.setVisualizerMode);
+  const stageMode = useSettingsStore((s) => s.stageMode);
+  const setStageMode = useSettingsStore((s) => s.setStageMode);
   const ipcAvailable = useSettingsStore((s) => s.ipcAvailable);
   const isLoading = useSettingsStore((s) => s.isLoading);
   const isSaving = useSettingsStore((s) => s.isSaving);
@@ -37,13 +46,6 @@ export function SettingsView() {
   const [settingValue, setSettingValue] = useState('home');
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [historyClearedCount, setHistoryClearedCount] = useState<number | null>(null);
-
-  async function handleClearHistory() {
-    if (!ipcAvailable) return;
-    const deleted = await clearPlayHistory();
-    setHistoryClearedCount(deleted);
-    setConfirmClearHistory(false);
-  }
 
   useEffect(() => {
     void hydrate();
@@ -70,22 +72,22 @@ export function SettingsView() {
     }
   }
 
+  async function handleClearHistory() {
+    if (!ipcAvailable) return;
+    const deleted = await clearPlayHistory();
+    setHistoryClearedCount(deleted);
+    setConfirmClearHistory(false);
+  }
+
   const settingEntries = Object.entries(settings);
 
   return (
-    <section className="mx-auto flex max-w-4xl flex-col gap-6">
-      <header className="flex items-end justify-between border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <div className="mb-1 font-pixel text-[9px] uppercase text-[var(--accent-primary)]">
-            SYSTEM // CONFIG
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            Settings
-          </h1>
-          <p className="mt-1 font-mono-tech text-xs text-[var(--text-secondary)]">
-            Library roots, visualizer defaults, XDG paths, and SQLite settings
-          </p>
-        </div>
+    <CartridgePanel
+      title="SETTINGS"
+      subtitle={appInfo ? `v${appInfo.version} · schema v${appInfo.schemaVersion}` : 'config'}
+      Icon={SettingsIcon}
+      onClose={onClose}
+      headerActions={
         <button
           type="button"
           onClick={() => {
@@ -93,263 +95,135 @@ export function SettingsView() {
             void loadRoots();
           }}
           disabled={isLoading || !ipcAvailable}
-          className="flex items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono-tech text-[11px] uppercase text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="pixel-btn h-7 px-2.5 font-mono-tech text-[10px] uppercase"
         >
-          <RefreshIcon size={12} />
-          <span>{isLoading ? 'Refreshing' : 'Refresh'}</span>
+          <RefreshIcon size={11} />
+          <span>{isLoading ? 'Syncing' : 'Refresh'}</span>
         </button>
-      </header>
-
-      {!ipcAvailable && (
-        <div className="rounded-none border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-muted)]">
-          Running outside the Tauri desktop runtime. Launch via{' '}
-          <code className="font-[var(--font-mono)] text-[var(--text-primary)]">
-            npm run tauri dev
-          </code>{' '}
-          to test live Rust ↔ SQLite IPC.
-        </div>
-      )}
-
-      {(error || libraryError) && (
-        <div
-          role="alert"
-          className="rounded-none border border-[var(--accent-secondary)] bg-[var(--accent-soft)] p-4 text-sm text-[var(--text-primary)]"
-        >
-          {error ?? libraryError}
-        </div>
-      )}
-
-      {/* Music Library Folders */}
-      <div className="rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Music Library Folders
-            </h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Watched automatically for MP3, WAV, and FLAC changes (1.5s debounce).
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void triggerScan()}
-              disabled={!ipcAvailable || isScanning || roots.length === 0}
-              className="rounded-none border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isScanning ? 'Scanning…' : 'Rescan Library'}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleAddFolder()}
-              disabled={!ipcAvailable}
-              className="flex items-center gap-1.5 bg-[var(--accent-primary)] px-3.5 py-1.5 font-mono-tech text-[11px] font-medium uppercase text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <FolderIcon size={12} />
-              <span>Add Music Folder</span>
-            </button>
-          </div>
-        </div>
-
-        {isScanning && (
-          <div className="mt-4 rounded border border-[var(--accent-primary)] bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--text-primary)]">
-            {scanProgress
-              ? `Scanning ${scanProgress.scanned} / ${scanProgress.total} · +${scanProgress.added} added · ${scanProgress.updated} updated · ${scanProgress.removed} removed · ${scanProgress.skipped} skipped`
-              : 'Starting incremental scan…'}
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {!ipcAvailable && (
+          <div className="pixel-frame bg-[var(--bg-base)] p-3 font-mono-tech text-xs text-[var(--text-secondary)]">
+            Running outside Tauri desktop runtime. Launch via <code>npm run tauri dev</code> for
+            live Rust ↔ SQLite IPC.
           </div>
         )}
 
-        {!isScanning && lastScanSummary && (
-          <div className="mt-4 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-[var(--font-mono)] text-xs text-[var(--text-muted)]">
-            Last scan: +{lastScanSummary.added} added · {lastScanSummary.updated} updated ·{' '}
-            {lastScanSummary.removed} removed · {lastScanSummary.skipped} skipped (
-            {lastScanSummary.durationMs}ms)
-          </div>
-        )}
-
-        <div className="mt-4">
-          {roots.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No library folders added yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {roots.map((root) => (
-                <li
-                  key={root.id}
-                  className="flex items-center justify-between gap-3 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-[var(--font-mono)] text-xs text-[var(--text-primary)]">
-                      {root.path}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      {root.trackCount} track{root.trackCount === 1 ? '' : 's'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void removeRoot(root.id)}
-                    className="rounded border border-[var(--border-subtle)] px-2.5 py-1 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)]"
-                  >
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-
-      {/* App Info from Rust backend */}
-      <div className="rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          Runtime &amp; XDG Paths
-        </h2>
-        {appInfo ? (
-          <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-            <div>
-              <dt className="text-[var(--text-muted)]">App</dt>
-              <dd className="mt-0.5 font-[var(--font-mono)] text-[var(--text-primary)]">
-                {appInfo.name} v{appInfo.version} ({appInfo.platform})
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">Schema Version</dt>
-              <dd className="mt-0.5 font-[var(--font-mono)] text-[var(--text-primary)]">
-                v{appInfo.schemaVersion} · Formats: {appInfo.supportedFormats.join(', ')}
-              </dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-[var(--text-muted)]">Database Path</dt>
-              <dd className="mt-0.5 break-all font-[var(--font-mono)] text-[var(--text-primary)]">
-                {appInfo.dbPath}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">Data Dir</dt>
-              <dd className="mt-0.5 break-all font-[var(--font-mono)] text-[var(--text-primary)]">
-                {appInfo.dataDir}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--text-muted)]">Cache Dir</dt>
-              <dd className="mt-0.5 break-all font-[var(--font-mono)] text-[var(--text-primary)]">
-                {appInfo.cacheDir}
-              </dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-[var(--text-muted)]">Config Dir</dt>
-              <dd className="mt-0.5 break-all font-[var(--font-mono)] text-[var(--text-primary)]">
-                {appInfo.configDir}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="mt-3 text-sm text-[var(--text-muted)]">
-            {isLoading ? 'Loading backend info…' : 'Backend info unavailable.'}
-          </p>
-        )}
-      </div>
-
-      {/* Persisted SQLite settings */}
-      <div className="rounded-none border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          SQLite Settings (`set_setting` / `get_settings`)
-        </h2>
-
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 flex flex-wrap gap-3">
-          <input
-            type="text"
-            value={settingKey}
-            onChange={(e) => setSettingKey(e.target.value)}
-            placeholder="Key"
-            aria-label="Setting key"
-            className="min-w-[180px] flex-1 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-[var(--font-mono)] text-xs text-[var(--text-primary)]"
-          />
-          <input
-            type="text"
-            value={settingValue}
-            onChange={(e) => setSettingValue(e.target.value)}
-            placeholder="Value"
-            aria-label="Setting value"
-            className="min-w-[180px] flex-1 rounded-none border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-[var(--font-mono)] text-xs text-[var(--text-primary)]"
-          />
-          <button
-            type="submit"
-            disabled={isSaving || !ipcAvailable || !settingKey.trim()}
-            className="rounded-none bg-[var(--accent-primary)] px-4 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+        {(error || libraryError) && (
+          <div
+            role="alert"
+            className="border-2 border-[var(--accent-secondary)] bg-[var(--accent-soft)] p-3 font-mono-tech text-xs text-[var(--text-primary)]"
           >
-            {isSaving ? 'Saving…' : 'Save Setting'}
-          </button>
-        </form>
-
-        {lastSavedKey && (
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Saved{' '}
-            <code className="font-[var(--font-mono)] text-[var(--text-primary)]">
-              {lastSavedKey}
-            </code>{' '}
-            to SQLite.
-          </p>
+            {error ?? libraryError}
+          </div>
         )}
 
-        <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
-          {settingEntries.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No settings stored yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {settingEntries.map(([key, value]) => (
-                <li
-                  key={key}
-                  className="flex items-center justify-between rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-[var(--font-mono)] text-xs"
-                >
-                  <span className="text-[var(--text-muted)]">{key}</span>
-                  <span className="text-[var(--text-primary)]">{value}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-
-      {/* Visualizer Preferences */}
-      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <VisualizerIcon size={15} className="text-[var(--accent-primary)]" />
+        {/* Music Library Folders */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
-                Audio Visualizer Defaults
+                MUSIC LIBRARY FOLDERS
               </h2>
-              <p className="mt-1 text-xs text-[var(--text-muted)]">
-                FFT runs only inside Now Playing when enabled, playing, and window is visible.
+              <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-muted)]">
+                Watched automatically for MP3, WAV, FLAC (1.5s debounce).
               </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void triggerScan()}
+                disabled={!ipcAvailable || isScanning || roots.length === 0}
+                className="pixel-btn h-8 px-3 font-mono-tech text-[10px] uppercase"
+              >
+                {isScanning ? 'Scanning…' : 'Rescan'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleAddFolder()}
+                disabled={!ipcAvailable}
+                className="pixel-btn pixel-btn-accent h-8 px-3 font-mono-tech text-[10px] uppercase"
+              >
+                <FolderIcon size={12} />
+                <span>Add Music Folder</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void setVisualizerEnabled(!visualizerEnabled)}
-              aria-pressed={visualizerEnabled}
-              className={`border px-3 py-1.5 font-pixel text-[9px] uppercase transition-colors ${
-                visualizerEnabled
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {visualizerEnabled ? 'ENABLED' : 'OFF'}
-            </button>
+          {isScanning && (
+            <div className="mt-3 border-2 border-[var(--accent-primary)] bg-[var(--accent-soft)] px-3 py-2 font-mono-tech text-[11px] text-[var(--text-primary)]">
+              {scanProgress
+                ? `SCAN ${scanProgress.scanned}/${scanProgress.total} · +${scanProgress.added} · ~${scanProgress.updated} · -${scanProgress.removed} · !${scanProgress.skipped}`
+                : 'Starting incremental scan…'}
+            </div>
+          )}
 
-            <div className="flex border border-[var(--border-subtle)] bg-[var(--bg-base)]">
-              {VISUALIZER_MODES.map((m) => (
+          {!isScanning && lastScanSummary && (
+            <div className="mt-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono-tech text-[10px] text-[var(--text-muted)]">
+              Last scan: +{lastScanSummary.added} · ~{lastScanSummary.updated} · -
+              {lastScanSummary.removed} · !{lastScanSummary.skipped} ({lastScanSummary.durationMs}
+              ms)
+            </div>
+          )}
+
+          <div className="mt-3">
+            {roots.length === 0 ? (
+              <p className="font-mono-tech text-xs text-[var(--text-muted)]">
+                No library folders added yet.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                {roots.map((root) => (
+                  <li
+                    key={root.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-mono-tech text-xs text-[var(--text-primary)]">
+                        {root.path}
+                      </div>
+                      <div className="font-mono-tech text-[10px] text-[var(--text-muted)]">
+                        {root.trackCount} track{root.trackCount === 1 ? '' : 's'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void removeRoot(root.id)}
+                      className="pixel-btn h-7 px-2.5 font-mono-tech text-[10px] uppercase hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        {/* Stage Visual Mode */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <VisualizerIcon size={15} className="text-[var(--accent-primary)]" />
+              <div>
+                <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
+                  320×180 STAGE MODE
+                </h2>
+                <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-muted)]">
+                  FFT halts when paused, hidden, occluded by expanded panel, or STILL.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {STAGE_MODES.map((m) => (
                 <button
                   key={m}
                   type="button"
-                  onClick={() => void setVisualizerMode(m)}
-                  className={`px-2.5 py-1.5 font-pixel text-[9px] uppercase transition-colors ${
-                    visualizerMode === m
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  onClick={() => void setStageMode(m)}
+                  aria-pressed={stageMode === m}
+                  className={`pixel-btn h-7 px-2.5 font-pixel text-[8px] uppercase ${
+                    stageMode === m ? 'pixel-btn-active text-[var(--accent-primary)]' : ''
                   }`}
                 >
                   {m}
@@ -358,16 +232,111 @@ export function SettingsView() {
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Maintenance: Listening History */}
-      <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Runtime & XDG Paths */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
+            RUNTIME &amp; XDG PATHS
+          </h2>
+          {appInfo ? (
+            <dl className="mt-3 grid grid-cols-1 gap-2.5 font-mono-tech text-[11px] sm:grid-cols-2">
+              <div>
+                <dt className="text-[var(--text-muted)]">APP</dt>
+                <dd className="text-[var(--text-primary)]">
+                  {appInfo.name} v{appInfo.version} ({appInfo.platform})
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-muted)]">SCHEMA / FORMATS</dt>
+                <dd className="text-[var(--text-primary)]">
+                  v{appInfo.schemaVersion} · {appInfo.supportedFormats.join(', ')}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-[var(--text-muted)]">DB PATH</dt>
+                <dd className="break-all text-[var(--text-primary)]">{appInfo.dbPath}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-muted)]">CACHE DIR</dt>
+                <dd className="break-all text-[var(--text-primary)]">{appInfo.cacheDir}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--text-muted)]">CONFIG DIR</dt>
+                <dd className="break-all text-[var(--text-primary)]">{appInfo.configDir}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-2 font-mono-tech text-xs text-[var(--text-muted)]">
+              Backend info unavailable.
+            </p>
+          )}
+        </div>
+
+        {/* Persisted SQLite settings */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
+            SQLITE SETTINGS
+          </h2>
+          <form onSubmit={(e) => void handleSubmit(e)} className="mt-3 flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={settingKey}
+              onChange={(e) => setSettingKey(e.target.value)}
+              placeholder="Key"
+              aria-label="Setting key"
+              className="pixel-input h-8 min-w-[160px] flex-1 px-2.5 font-mono-tech text-xs"
+            />
+            <input
+              type="text"
+              value={settingValue}
+              onChange={(e) => setSettingValue(e.target.value)}
+              placeholder="Value"
+              aria-label="Setting value"
+              className="pixel-input h-8 min-w-[160px] flex-1 px-2.5 font-mono-tech text-xs"
+            />
+            <button
+              type="submit"
+              disabled={isSaving || !ipcAvailable || !settingKey.trim()}
+              className="pixel-btn pixel-btn-accent h-8 px-4 font-mono-tech text-[10px] uppercase"
+            >
+              {isSaving ? 'Saving…' : 'Save'}
+            </button>
+          </form>
+
+          {lastSavedKey && (
+            <p className="mt-2 font-mono-tech text-[10px] text-[var(--text-muted)]">
+              Saved <code>{lastSavedKey}</code> to SQLite.
+            </p>
+          )}
+
+          <div className="pixel-rule-h my-3" />
+
+          {settingEntries.length === 0 ? (
+            <p className="font-mono-tech text-xs text-[var(--text-muted)]">
+              No settings stored yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              {settingEntries.map(([key, value]) => (
+                <li
+                  key={key}
+                  className="flex items-center justify-between px-3 py-1.5 font-mono-tech text-xs"
+                >
+                  <span className="text-[var(--text-muted)]">{key}</span>
+                  <span className="text-[var(--text-primary)]">{value}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* Listening History Maintenance */}
+        <div className="pixel-frame flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-base)] p-4">
           <div>
             <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
-              Listening History Maintenance
+              LISTENING HISTORY
             </h2>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
+            <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-muted)]">
               Clears Recently Played and Most Played records from SQLite.
             </p>
           </div>
@@ -376,14 +345,14 @@ export function SettingsView() {
               <button
                 type="button"
                 onClick={() => void handleClearHistory()}
-                className="bg-[var(--accent-secondary)] px-3 py-1.5 font-mono-tech text-[11px] font-medium uppercase text-[var(--text-primary)]"
+                className="pixel-btn h-8 border-[var(--accent-secondary)] bg-[var(--accent-secondary)] px-3 font-mono-tech text-[10px] uppercase text-[var(--text-primary)]"
               >
                 Confirm Clear
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmClearHistory(false)}
-                className="border border-[var(--border-subtle)] px-3 py-1.5 font-mono-tech text-[11px] uppercase text-[var(--text-muted)]"
+                className="pixel-btn h-8 px-3 font-mono-tech text-[10px] uppercase"
               >
                 Cancel
               </button>
@@ -393,19 +362,19 @@ export function SettingsView() {
               type="button"
               onClick={() => setConfirmClearHistory(true)}
               disabled={!ipcAvailable}
-              className="flex items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 font-mono-tech text-[11px] uppercase text-[var(--text-primary)] hover:border-[var(--accent-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="pixel-btn h-8 px-3 font-mono-tech text-[10px] uppercase hover:border-[var(--accent-secondary)] hover:text-[var(--accent-primary)]"
             >
               <TrashIcon size={12} />
               <span>Clear Listening History</span>
             </button>
           )}
+          {historyClearedCount !== null && (
+            <p className="w-full font-mono-tech text-[10px] text-[var(--text-muted)]">
+              Cleared {historyClearedCount} history record{historyClearedCount === 1 ? '' : 's'}.
+            </p>
+          )}
         </div>
-        {historyClearedCount !== null && (
-          <p className="mt-2 text-xs text-[var(--text-muted)]">
-            Cleared {historyClearedCount} history record{historyClearedCount === 1 ? '' : 's'}.
-          </p>
-        )}
       </div>
-    </section>
+    </CartridgePanel>
   );
 }
