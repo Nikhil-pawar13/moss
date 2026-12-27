@@ -1,7 +1,9 @@
 [package]
 name = "moss"
 version = "0.1.0"
-description = "Moss — Linux-first, local-first native desktop music player"
+description = "Local-first pixel desktop music player for Linux"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Nikhil-pawar13/moss"
 edition = "2021"
 rust-version = "1.77"
 
