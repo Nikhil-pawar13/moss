@@ -23,6 +23,8 @@ interface AppShellProps {
   onTogglePanel: (panel: PanelId) => void;
   onReturnToStage: () => void;
   onFocusSearch: () => void;
+  onGoToAlbum?: (albumId: number) => void;
+  onGoToArtist?: (artistId: number) => void;
   stageNode: ReactNode;
   activePanelNode: ReactNode | null;
 }
@@ -44,6 +46,8 @@ export function AppShell({
   onTogglePanel,
   onReturnToStage,
   onFocusSearch,
+  onGoToAlbum,
+  onGoToArtist,
   stageNode,
   activePanelNode,
 }: AppShellProps) {
@@ -92,6 +96,8 @@ export function AppShell({
       <PlayerBar
         showReturnToStageArt={showReturnToStageArt}
         onReturnToStage={onReturnToStage}
+        onGoToAlbum={onGoToAlbum}
+        onGoToArtist={onGoToArtist}
       />
     </div>
   );

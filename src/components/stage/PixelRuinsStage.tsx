@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { CollapseIcon, ExpandIcon } from '@/components/icons/PixelIcons';
-import { deriveStagePalette } from '@/lib/color';
 import { isTauriRuntime, startVisualizer, stopVisualizer } from '@/lib/ipc';
+import { THEME_PRESETS } from '@/lib/themes';
+import { useSettingsStore } from '@/stores/settingsStore';
 import type { StageMode, VisualizerFrame } from '@/types/music';
 
 interface PixelRuinsStageProps {
@@ -12,8 +13,8 @@ interface PixelRuinsStageProps {
   occluded: boolean;
   soloMonitor: boolean;
   onToggleSoloMonitor: () => void;
-  dominantHex?: string | null;
-  accentHex?: string | null;
+  primaryHex?: string;
+  secondaryHex?: string;
 }
 
 export const STAGE_W = 320;
@@ -26,6 +27,18 @@ export const INNER_BOTTOM = STAGE_H - STAGE_PAD; // 174
 export const BARS_MAX_TOP = 10;
 export const WAVE_CENTER_Y = 90;
 export const WAVE_AMP = 74; // y = 16..164
+
+// Strictly neutral dark charcoal/slate tones for static ruins architecture.
+export const RUINS_STATIC_COLORS = {
+  canvas: '#0A0A0C',
+  skyDeep: '#14141A',
+  outline: '#0D0D11',
+  bodyBase: '#17171E',
+  bodyInner: '#1F1F28',
+  topEdge: '#2B2B36',
+  gridDim: '#262632',
+  peakCap: '#F2F0EC',
+} as const;
 
 const BAND_COUNT = 40;
 const TARGET_FPS_MS = 38; // ~26 fps (restrained 24–30 fps budget)
@@ -80,8 +93,39 @@ const MONOLITHS: ReadonlyArray<{ x: number; w: number; h: number; arch?: boolean
 ];
 
 /**
- * Dedicated Right-Bay Visual Monitor hosting the unobstructed 320x180 pixelated canvas
- * beneath a crisp 36px pixel header bar with mode switcher and Solo Monitor toggle.
+ * Shared falling pixel particle overlay drawn across RUINS, BARS, and MATRIX
+ * when `visualizer_particles` is enabled (and reduced-motion is off).
+ */
+function drawParticles(
+  ctx: CanvasRenderingContext2D,
+  motes: Mote[],
+  bassEnergy: number,
+  animateSignals: boolean,
+  timeSec: number,
+  primaryHex: string,
+  secondaryHex: string,
+) {
+  for (let i = 0; i < motes.length; i += 1) {
+    const mote = motes[i];
+    if (animateSignals) {
+      mote.y += mote.speed * (1 + bassEnergy * 2.2);
+      if (mote.y >= STAGE_H) {
+        mote.y = 2;
+      }
+    }
+    const mx = Math.floor(mote.x + (animateSignals ? Math.sin(timeSec + mote.phase) * 1.2 : 0));
+    const my = Math.floor(mote.y);
+    ctx.fillStyle = i % 5 === 0 ? secondaryHex : primaryHex;
+    ctx.globalAlpha = i % 3 === 0 ? 0.52 : 0.24;
+    ctx.fillRect(mx, my, 1, i % 4 === 0 ? 2 : 1);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Dedicated Right-Bay Visual Monitor hosting the unobstructed 320x180 pixelated canvas.
+ * Static monoliths stay strictly monochrome charcoal/grey; active theme accents drive
+ * only moving bars, spectrum blocks/peaks, waveform stroke, and optional particles.
  */
 export function PixelRuinsStage({
   mode,
@@ -90,24 +134,24 @@ export function PixelRuinsStage({
   occluded,
   soloMonitor,
   onToggleSoloMonitor,
-  dominantHex,
-  accentHex,
+  primaryHex = THEME_PRESETS.coral.primary,
+  secondaryHex = THEME_PRESETS.coral.secondary,
 }: PixelRuinsStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<VisualizerFrame>(EMPTY_FRAME);
   const motesRef = useRef<Mote[]>(createMotes());
 
+  const visualizerParticles = useSettingsStore((s) => s.visualizerParticles);
+  const particlesRef = useRef(visualizerParticles);
+  particlesRef.current = visualizerParticles;
+
+  const accentRef = useRef({ primary: primaryHex, secondary: secondaryHex });
+  accentRef.current = { primary: primaryHex, secondary: secondaryHex };
+
   const [reducedMotion, setReducedMotion] = useState(false);
   const [pageVisible, setPageVisible] = useState(
     typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
   );
-
-  const palette = useMemo(
-    () => deriveStagePalette(dominantHex, accentHex),
-    [dominantHex, accentHex],
-  );
-  const paletteRef = useRef(palette);
-  paletteRef.current = palette;
 
   const effectiveMode: StageMode = reducedMotion ? 'still' : mode;
   const modeRef = useRef<StageMode>(effectiveMode);
@@ -124,7 +168,7 @@ export function PixelRuinsStage({
 
   useEffect(() => {
     const onVisibility = () => setPageVisible(document.visibilityState === 'visible');
-    const onFocus = () => setPageVisible(true);
+    const onFocus = () => setPageVisible(document.visibilityState === 'visible');
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocus);
 
@@ -180,24 +224,27 @@ export function PixelRuinsStage({
 
     const clearFlatBlack = () => {
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#0A0A0C';
+      ctx.fillStyle = RUINS_STATIC_COLORS.canvas;
       ctx.fillRect(0, 0, STAGE_W, STAGE_H);
     };
+
+    const getBassEnergy = (frame: VisualizerFrame) =>
+      frame.bands.slice(0, 8).reduce((acc, v) => acc + v, 0) / 8 || 0;
 
     const drawRuinsScene = (
       frame: VisualizerFrame,
       animateSignals: boolean,
       timeSec: number,
     ) => {
-      const { skyDeep, ruinMid, signalAccent } = paletteRef.current;
-      const baseY = STAGE_H; // Ground base sits cleanly at y = 180 (no bottom anchor strip).
+      const { primary, secondary } = accentRef.current;
+      const baseY = STAGE_H;
 
-      // Full-frame dithered night sky.
+      // Full-frame dithered night sky (strictly neutral dark charcoal).
       ctx.globalAlpha = 1;
-      ctx.fillStyle = skyDeep;
+      ctx.fillStyle = RUINS_STATIC_COLORS.skyDeep;
       ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
-      ctx.fillStyle = '#0A0A0C';
+      ctx.fillStyle = RUINS_STATIC_COLORS.canvas;
       for (let y = 0; y < STAGE_H; y += 2) {
         if (y < 72) {
           const offset = y < 28 ? 0 : 2;
@@ -211,13 +258,13 @@ export function PixelRuinsStage({
         }
       }
 
-      // Reactive vertical pixel signal columns rising cleanly from y = 180 behind the skyline.
-      const bassEnergy = frame.bands.slice(0, 8).reduce((acc, v) => acc + v, 0) / 8 || 0;
+      // Restored Phase 5.7 RUINS moving vertical bar layout & scaling using active theme primary.
+      const bassEnergy = getBassEnergy(frame);
       for (let i = 0; i < BAND_COUNT; i += 1) {
         const energy = animateSignals ? frame.bands[i] ?? 0 : 0.1 + ((i * 7) % 5) * 0.035;
         const colH = Math.max(4, Math.floor(energy * 118));
         const x = i * 8 + 2;
-        ctx.fillStyle = signalAccent;
+        ctx.fillStyle = primary;
         ctx.globalAlpha = animateSignals ? 0.16 + energy * 0.34 : 0.09;
         ctx.fillRect(x, baseY - colH, 4, colH);
         if (colH > 8 && i % 2 === 0) {
@@ -227,108 +274,101 @@ export function PixelRuinsStage({
       }
       ctx.globalAlpha = 1;
 
-      // Weathered monoliths & brutalist arches anchored directly at y = 180.
+      // Clean static neutral charcoal/slate monoliths & arches — zero accent highlight caps.
       for (const m of MONOLITHS) {
         const topY = baseY - m.h;
-        ctx.fillStyle = '#0D0D11';
+        ctx.fillStyle = RUINS_STATIC_COLORS.outline;
         ctx.fillRect(m.x, topY, m.w, m.h);
 
-        ctx.fillStyle = ruinMid;
-        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = RUINS_STATIC_COLORS.bodyBase;
+        ctx.fillRect(m.x + 1, topY + 1, Math.max(1, m.w - 2), Math.max(1, m.h - 1));
+
+        ctx.fillStyle = RUINS_STATIC_COLORS.bodyInner;
+        ctx.globalAlpha = 0.72;
         ctx.fillRect(m.x + 2, topY + 2, Math.max(1, m.w - 4), Math.max(1, m.h - 2));
         ctx.globalAlpha = 1;
 
-        ctx.fillStyle = skyDeep;
+        ctx.fillStyle = RUINS_STATIC_COLORS.skyDeep;
         ctx.fillRect(m.x, topY, 3, 3);
 
-        ctx.fillStyle = signalAccent;
-        ctx.globalAlpha = animateSignals ? 0.38 + bassEnergy * 0.42 : 0.3;
+        // Subtle neutral grey 1px architectural top edge (no theme/accent color).
+        ctx.fillStyle = RUINS_STATIC_COLORS.topEdge;
         ctx.fillRect(m.x + 3, topY, Math.max(1, m.w - 4), 1);
-        ctx.globalAlpha = 1;
 
         if (m.arch) {
           const archW = Math.floor(m.w * 0.46);
           const archH = Math.floor(m.h * 0.48);
           const ax = m.x + Math.floor((m.w - archW) / 2);
           const ay = baseY - archH;
-          ctx.fillStyle = skyDeep;
+          ctx.fillStyle = RUINS_STATIC_COLORS.skyDeep;
           ctx.fillRect(ax, ay + 2, archW, archH - 2);
           ctx.fillRect(ax + 2, ay, archW - 4, 2);
-          ctx.fillStyle = signalAccent;
-          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = RUINS_STATIC_COLORS.topEdge;
           ctx.fillRect(ax + 2, ay, archW - 4, 1);
-          ctx.globalAlpha = 1;
         }
       }
 
-      // Sparse 1px drifting spore/rain motes across the full height.
-      ctx.fillStyle = signalAccent;
-      const motes = motesRef.current;
-      for (let i = 0; i < motes.length; i += 1) {
-        const mote = motes[i];
-        if (animateSignals) {
-          mote.y += mote.speed * (1 + bassEnergy * 2.2);
-          if (mote.y >= STAGE_H) {
-            mote.y = 2;
-          }
-        }
-        const mx = Math.floor(mote.x + (animateSignals ? Math.sin(timeSec + mote.phase) * 1.2 : 0));
-        const my = Math.floor(mote.y);
-        ctx.globalAlpha = i % 3 === 0 ? 0.55 : 0.26;
-        ctx.fillRect(mx, my, 1, i % 4 === 0 ? 2 : 1);
+      if (particlesRef.current) {
+        drawParticles(ctx, motesRef.current, bassEnergy, animateSignals, timeSec, primary, secondary);
       }
-      ctx.globalAlpha = 1;
     };
 
-    const drawBarsFullFrame = (frame: VisualizerFrame) => {
-      // Uniform #0A0A0C background — zero horizon band, zero bottom black void.
+    const drawBarsFullFrame = (frame: VisualizerFrame, timeSec: number) => {
       clearFlatBlack();
-      const { signalAccent, ruinMid } = paletteRef.current;
+      const { primary, secondary } = accentRef.current;
       const innerW = INNER_RIGHT - INNER_LEFT; // 308
       const maxH = INNER_BOTTOM - BARS_MAX_TOP; // 164 (y = 10..174)
       const segStep = 4; // 2px bar segment + 2px gap
       const maxSegs = Math.floor(maxH / segStep); // 41
       const barW = 6;
+      const bassEnergy = getBassEnergy(frame);
 
       for (let i = 0; i < BAND_COUNT; i += 1) {
         const val = Math.min(1, Math.max(0, frame.bands[i] ?? 0));
         const peak = Math.min(1, Math.max(0, frame.peaks[i] ?? 0));
         const segs = Math.round(val * maxSegs);
-        // Evenly distribute 40 bars spanning x = 6 to x = 314.
         const x = INNER_LEFT + Math.round((i * (innerW - barW)) / (BAND_COUNT - 1));
 
         for (let s = 0; s < maxSegs; s += 1) {
           const y = INNER_BOTTOM - (s + 1) * segStep + 2;
           if (s < segs) {
-            ctx.fillStyle = s >= maxSegs - 6 ? '#F2F0EC' : signalAccent;
+            ctx.fillStyle =
+              s >= maxSegs - 6
+                ? RUINS_STATIC_COLORS.peakCap
+                : s >= maxSegs - 14
+                  ? secondary
+                  : primary;
             ctx.globalAlpha = 0.42 + 0.58 * ((s + 1) / maxSegs);
           } else {
-            ctx.fillStyle = ruinMid;
-            ctx.globalAlpha = 0.12;
+            ctx.fillStyle = RUINS_STATIC_COLORS.gridDim;
+            ctx.globalAlpha = 0.16;
           }
           ctx.fillRect(x, y, barW, 2);
         }
 
         if (peak > 0.02) {
           ctx.globalAlpha = 0.95;
-          ctx.fillStyle = '#F2F0EC';
+          ctx.fillStyle = RUINS_STATIC_COLORS.peakCap;
           const peakSeg = Math.min(maxSegs - 1, Math.max(0, Math.round(peak * maxSegs) - 1));
           const py = INNER_BOTTOM - (peakSeg + 1) * segStep + 1;
           ctx.fillRect(x, py, barW, 2);
         }
       }
       ctx.globalAlpha = 1;
+
+      if (particlesRef.current) {
+        drawParticles(ctx, motesRef.current, bassEnergy, shouldAnimate, timeSec, primary, secondary);
+      }
     };
 
     const drawWaveFullFrame = (frame: VisualizerFrame) => {
-      // Uniform #0A0A0C background — zero horizon band, zero bottom black void.
       clearFlatBlack();
-      const { signalAccent, ruinMid } = paletteRef.current;
+      const { primary } = accentRef.current;
       const innerW = INNER_RIGHT - INNER_LEFT; // 308
 
-      // Subtle center pixel crosshair ticks (y = 90 horizontal dotted axis + center vertical tick).
-      ctx.fillStyle = ruinMid;
-      ctx.globalAlpha = 0.36;
+      // Subtle center pixel crosshair ticks.
+      ctx.fillStyle = RUINS_STATIC_COLORS.gridDim;
+      ctx.globalAlpha = 0.5;
       for (let x = INNER_LEFT; x < INNER_RIGHT; x += 4) {
         ctx.fillRect(x, WAVE_CENTER_Y, 2, 1);
       }
@@ -340,7 +380,7 @@ export function PixelRuinsStage({
 
       const wave = frame.waveform;
       const step = innerW / Math.max(1, wave.length - 1);
-      ctx.fillStyle = signalAccent;
+      ctx.fillStyle = primary;
       for (let i = 0; i < wave.length; i += 1) {
         const s = Math.min(1, Math.max(-1, wave[i] ?? 0));
         const x = Math.round(INNER_LEFT + i * step);
@@ -356,16 +396,16 @@ export function PixelRuinsStage({
       }
     };
 
-    const drawMatrixFullFrame = (frame: VisualizerFrame) => {
-      // Uniform #0A0A0C background — fills x = 6..314, y = 6..174 evenly, anchored at bottom y = 174.
+    const drawMatrixFullFrame = (frame: VisualizerFrame, timeSec: number) => {
       clearFlatBlack();
-      const { signalAccent, ruinMid } = paletteRef.current;
+      const { primary, secondary } = accentRef.current;
       const cols = 38;
       const rows = 21;
       const cell = 6;
-      const pitchX = 8; // 38 * 8 - 2 = 302px inside 308px
-      const pitchY = 8; // 21 * 8 - 2 = 166px inside 168px
+      const pitchX = 8;
+      const pitchY = 8;
       const startX = INNER_LEFT + Math.floor((INNER_RIGHT - INNER_LEFT - (cols * pitchX - 2)) / 2);
+      const bassEnergy = getBassEnergy(frame);
 
       for (let c = 0; c < cols; c += 1) {
         const bandIdx = Math.floor((c / cols) * BAND_COUNT);
@@ -373,32 +413,41 @@ export function PixelRuinsStage({
         const lit = Math.round(val * rows);
         const x = startX + c * pitchX;
         for (let r = 0; r < rows; r += 1) {
-          // Bottom-anchored row math hitting INNER_BOTTOM (y = 174) exactly.
           const y = INNER_BOTTOM - (r + 1) * pitchY + 2;
           if (r < lit) {
-            ctx.fillStyle = r >= rows - 3 ? '#F2F0EC' : signalAccent;
+            ctx.fillStyle =
+              r >= rows - 3
+                ? RUINS_STATIC_COLORS.peakCap
+                : r >= rows - 7
+                  ? secondary
+                  : primary;
             ctx.globalAlpha = 0.48 + 0.52 * ((r + 1) / rows);
           } else {
-            ctx.fillStyle = ruinMid;
-            ctx.globalAlpha = 0.14;
+            ctx.fillStyle = RUINS_STATIC_COLORS.gridDim;
+            ctx.globalAlpha = 0.18;
           }
           ctx.fillRect(x, y, cell, cell);
         }
       }
       ctx.globalAlpha = 1;
+
+      if (particlesRef.current) {
+        drawParticles(ctx, motesRef.current, bassEnergy, shouldAnimate, timeSec, primary, secondary);
+      }
     };
 
     const renderFrame = (timeMs: number) => {
       const frame = frameRef.current;
       const currentMode = modeRef.current;
+      const timeSec = timeMs / 1000;
       if (currentMode === 'bars') {
-        drawBarsFullFrame(frame);
+        drawBarsFullFrame(frame, timeSec);
       } else if (currentMode === 'wave') {
         drawWaveFullFrame(frame);
       } else if (currentMode === 'matrix') {
-        drawMatrixFullFrame(frame);
+        drawMatrixFullFrame(frame, timeSec);
       } else {
-        drawRuinsScene(frame, currentMode === 'ruins' && shouldAnimate, timeMs / 1000);
+        drawRuinsScene(frame, currentMode === 'ruins' && shouldAnimate, timeSec);
       }
     };
 
@@ -419,7 +468,7 @@ export function PixelRuinsStage({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [shouldAnimate, palette, effectiveMode]);
+  }, [shouldAnimate, effectiveMode, visualizerParticles, primaryHex, secondaryHex]);
 
   return (
     <section
@@ -431,7 +480,7 @@ export function PixelRuinsStage({
       <header className="flex h-[36px] shrink-0 items-center justify-between gap-2 border-b-2 border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
         <span className="truncate font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
           MONITOR //{' '}
-          <span style={{ color: palette.signalAccent }}>{effectiveMode.toUpperCase()}</span>
+          <span style={{ color: primaryHex }}>{effectiveMode.toUpperCase()}</span>
         </span>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -449,7 +498,6 @@ export function PixelRuinsStage({
                       ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
-                  style={isActive ? { color: palette.signalAccent } : undefined}
                 >
                   {m}
                 </button>

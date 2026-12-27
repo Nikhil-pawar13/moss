@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
   DiscIcon,
   FolderIcon,
@@ -7,9 +6,9 @@ import {
   LibraryIcon,
 } from '@/components/icons/PixelIcons';
 import { PixelRuinsStage } from '@/components/stage/PixelRuinsStage';
-import { deriveStagePalette } from '@/lib/color';
 import { detectFormatBadge } from '@/lib/format';
 import { toAssetUrl } from '@/lib/ipc';
+import { resolveThemePreset } from '@/lib/themes';
 import { useFavouritesStore } from '@/stores/favouritesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlayerStore } from '@/stores/playerStore';
@@ -46,11 +45,10 @@ export function StageView({
   const toggleFavourite = useFavouritesStore((s) => s.toggleFavourite);
   const stageMode = useSettingsStore((s) => s.stageMode);
   const setStageMode = useSettingsStore((s) => s.setStageMode);
+  const themeAccent = useSettingsStore((s) => s.themeAccent);
 
-  const palette = useMemo(
-    () => deriveStagePalette(currentTrack?.dominantHex, currentTrack?.accentHex),
-    [currentTrack?.dominantHex, currentTrack?.accentHex],
-  );
+  const activeTheme = resolveThemePreset(themeAccent);
+  const stageAccent = activeTheme.primary;
 
   const artLargeUrl = toAssetUrl(currentTrack?.artworkLargePath ?? currentTrack?.artworkThumbPath);
   const formatBadge = currentTrack
@@ -83,7 +81,7 @@ export function StageView({
         >
           {!currentTrack ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-4 border border-[var(--border-subtle)] bg-[#111114] p-6 text-center">
-              <DiscIcon size={44} style={{ color: palette.signalAccent }} />
+              <DiscIcon size={44} style={{ color: stageAccent }} />
               <div>
                 <div className="font-pixel text-[9px] uppercase text-[var(--text-muted)]">
                   DECK // IDLE
@@ -129,7 +127,7 @@ export function StageView({
                     width: 'auto',
                     maxWidth: '100%',
                     height: '100%',
-                    ['--reticle-color' as string]: palette.signalAccent,
+                    ['--reticle-color' as string]: stageAccent,
                   }}
                 >
                   {artLargeUrl ? (
@@ -140,9 +138,11 @@ export function StageView({
                       style={{ imageRendering: 'auto', aspectRatio: '1 / 1' }}
                     />
                   ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#111114] text-[var(--text-muted)]">
-                      <DiscIcon size={64} style={{ color: palette.signalAccent }} />
-                      <span className="font-pixel text-[9px] uppercase">NO COVER ART</span>
+                    <div
+                      data-testid="stage-no-cover-glyph"
+                      className="flex h-full w-full items-center justify-center bg-[#111114] text-[var(--text-muted)]"
+                    >
+                      <DiscIcon size={64} style={{ color: stageAccent }} />
                     </div>
                   )}
                 </div>
@@ -154,14 +154,14 @@ export function StageView({
                   <div className="flex items-center gap-2">
                     <span
                       className="font-pixel text-[8px] uppercase"
-                      style={{ color: palette.signalAccent }}
+                      style={{ color: stageAccent }}
                     >
                       {status === 'playing' ? '● LIVE' : '■ PAUSED'}
                     </span>
                     {formatBadge && (
                       <span
                         className="border px-1.5 py-0.5 font-pixel text-[8px] uppercase"
-                        style={{ borderColor: palette.signalAccent, color: palette.signalAccent }}
+                        style={{ borderColor: stageAccent, color: stageAccent }}
                       >
                         {formatBadge}
                       </span>
@@ -248,8 +248,8 @@ export function StageView({
         occluded={occluded}
         soloMonitor={soloMonitor}
         onToggleSoloMonitor={onToggleSoloMonitor}
-        dominantHex={currentTrack?.dominantHex}
-        accentHex={currentTrack?.accentHex}
+        primaryHex={activeTheme.primary}
+        secondaryHex={activeTheme.secondary}
       />
     </div>
   );

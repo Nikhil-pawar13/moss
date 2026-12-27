@@ -41,3 +41,11 @@ pub fn get_most_played(
 pub fn clear_play_history(state: State<'_, AppState>) -> AppResult<usize> {
     history::clear_play_history(&state.db)
 }
+
+#[tauri::command]
+pub fn get_home_recommendations(
+    state: State<'_, AppState>,
+    limit: Option<usize>,
+) -> AppResult<Vec<TrackRow>> {
+    history::get_home_recommendations(&state.db, limit.unwrap_or(8))
+}

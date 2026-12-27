@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { PixelSelect, type PixelSelectOption } from '@/components/common/PixelSelect';
 import {
   HeartFilledIcon,
   HeartOutlineIcon,
@@ -19,6 +20,14 @@ interface LibraryViewProps {
   onGoToAlbum?: (albumId: number) => void;
   onGoToArtist?: (artistId: number) => void;
 }
+
+const SORT_OPTIONS: ReadonlyArray<PixelSelectOption<SortColumn>> = [
+  { value: 'title', label: 'Title' },
+  { value: 'artist', label: 'Artist' },
+  { value: 'album', label: 'Album' },
+  { value: 'duration', label: 'Duration' },
+  { value: 'added', label: 'Added' },
+];
 
 export function LibraryView({
   onClose,
@@ -139,18 +148,12 @@ export function LibraryView({
             <span className="font-mono-tech text-[10px] uppercase">Favs</span>
           </button>
 
-          <select
+          <PixelSelect<SortColumn>
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortColumn)}
-            aria-label="Sort library by"
-            className="pixel-input h-7 px-2 font-mono-tech text-[10px] uppercase"
-          >
-            <option value="title">Title</option>
-            <option value="artist">Artist</option>
-            <option value="album">Album</option>
-            <option value="duration">Duration</option>
-            <option value="added">Added</option>
-          </select>
+            options={SORT_OPTIONS}
+            onChange={(next) => setSortBy(next)}
+            ariaLabel="Sort library by"
+          />
 
           <button
             type="button"

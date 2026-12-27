@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { ArtistsIcon, BackIcon } from '@/components/icons/PixelIcons';
 import { CartridgePanel } from '@/components/layout/CartridgePanel';
 import { VirtualizedTrackTable } from '@/components/library/TrackTable';
-import { toAssetUrl } from '@/lib/ipc';
 import { useLibraryStore } from '@/stores/libraryStore';
 import type { ArtistSummary, Track } from '@/types/music';
 
@@ -11,6 +10,23 @@ interface ArtistsViewProps {
   initialArtistId?: number | null;
   onClearInitialArtist?: () => void;
   onGoToAlbum?: (albumId: number) => void;
+}
+
+/**
+ * Extracts 1–2 uppercase alphanumeric initials for uniform stepped-pixel artist monogram tiles.
+ */
+export function artistMonogram(name: string): string {
+  const words = name
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-Z0-9]/g, ''))
+    .filter((w) => w.length > 0);
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return '?';
 }
 
 export function ArtistsView({
@@ -108,22 +124,31 @@ export function ArtistsView({
       ) : (
         <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {artists.map((artist) => {
-            const thumb = toAssetUrl(artist.artworkThumbPath);
+            const initials = artistMonogram(artist.name);
             return (
               <li key={artist.id}>
                 <button
                   type="button"
+                  data-testid={`artist-card-${artist.id}`}
                   onClick={() => void handleSelectArtist(artist)}
-                  className="pixel-btn w-full justify-start gap-3 p-3 text-left"
+                  className="pixel-btn w-full text-left"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    padding: '12px 16px',
+                    gap: '12px',
+                  }}
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-base)] font-pixel text-xs text-[var(--text-muted)]">
-                    {thumb ? (
-                      <img src={thumb} alt={artist.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <span>{artist.name.slice(0, 1).toUpperCase()}</span>
-                    )}
+                  {/* Uniform stepped-pixel monogram tile */}
+                  <div
+                    aria-hidden="true"
+                    className="relative flex h-10 w-10 shrink-0 items-center justify-center border-2 border-[#2A2A33] bg-[#14141A] font-pixel text-[11px] uppercase text-[#F2F0EC]"
+                  >
+                    <span>{initials}</span>
+                    <span className="absolute right-0 top-0 h-1.5 w-1.5 bg-[var(--accent-primary)]" />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 text-left">
                     <div className="truncate text-sm font-medium text-[var(--text-primary)]">
                       {artist.name}
                     </div>

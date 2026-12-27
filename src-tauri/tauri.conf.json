@@ -36,6 +36,7 @@
     "targets": ["deb", "appimage"],
     "category": "Music",
     "shortDescription": "Local-first pixel desktop music player",
+    "longDescription": "Moss is a Linux-first, local-first desktop music player built with Tauri, React, Rust, and SQLite. Plays MP3, WAV, and FLAC with Symphonia and cpal, featuring FTS5 search, playlists, favourites, real-time pixel visualizers, MPRIS2 media controls, and system tray integration.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

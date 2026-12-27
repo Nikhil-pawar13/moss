@@ -377,6 +377,10 @@ export function clearPlayHistory(): Promise<number> {
   return callCommand<number>('clear_play_history');
 }
 
+export function getHomeRecommendations(limit?: number): Promise<Track[]> {
+  return callCommand<Track[], { limit?: number }>('get_home_recommendations', { limit });
+}
+
 // --- Phase 5: Optional Real-Time Visualizer IPC ---
 
 export async function startVisualizer(

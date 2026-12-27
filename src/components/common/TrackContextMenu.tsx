@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useFavouritesStore } from '@/stores/favouritesStore';
 import { usePlaylistStore } from '@/stores/playlistStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -8,10 +9,44 @@ export interface TrackContextMenuTarget {
   track: Track;
   x: number;
   y: number;
+  /** Prefer opening upward above anchor (e.g., from bottom PlayerBar). */
+  openUpward?: boolean;
   playlistContext?: {
     playlistId: number;
     position: number;
   };
+}
+
+/**
+ * Pure clamping helper keeping menus strictly inside `(8px .. viewport - size - 8px)`.
+ * Flips inward to the left when anchored near the right edge, and upward near the bottom.
+ */
+export function clampContextMenuPosition(
+  anchorX: number,
+  anchorY: number,
+  menuWidth: number,
+  menuHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  openUpward = false,
+): { left: number; top: number } {
+  const padding = 8;
+  const maxLeft = Math.max(padding, viewportWidth - menuWidth - padding);
+  const maxTop = Math.max(padding, viewportHeight - menuHeight - padding);
+
+  let left = anchorX;
+  if (left + menuWidth + padding > viewportWidth) {
+    left = anchorX - menuWidth;
+  }
+  left = Math.min(Math.max(padding, left), maxLeft);
+
+  let top = openUpward ? anchorY - menuHeight : anchorY;
+  if (!openUpward && top + menuHeight + padding > viewportHeight) {
+    top = anchorY - menuHeight;
+  }
+  top = Math.min(Math.max(padding, top), maxTop);
+
+  return { left, top };
 }
 
 interface TrackContextMenuProps {
@@ -22,6 +57,9 @@ interface TrackContextMenuProps {
   onGoToArtist?: (artistId: number) => void;
 }
 
+const DEFAULT_MENU_W = 224;
+const DEFAULT_MENU_H = 280;
+
 export function TrackContextMenu({
   target,
   onClose,
@@ -30,7 +68,10 @@ export function TrackContextMenu({
   onGoToArtist,
 }: TrackContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const [position, setPosition] = useState<{ left: number; top: number }>(() => ({
+    left: 8,
+    top: 8,
+  }));
   const [playlistSubmenuOpen, setPlaylistSubmenuOpen] = useState(false);
   const [creatingPlaylist, setCreatingPlaylist] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
@@ -55,18 +96,21 @@ export function TrackContextMenu({
   }, [target, loadPlaylists]);
 
   useLayoutEffect(() => {
-    if (!target || !menuRef.current) return;
-    const rect = menuRef.current.getBoundingClientRect();
-    const padding = 8;
-    const left = Math.min(
-      Math.max(padding, target.x),
-      Math.max(padding, window.innerWidth - rect.width - padding),
+    if (!target) return;
+    const rect = menuRef.current?.getBoundingClientRect();
+    const width = rect && rect.width > 0 ? rect.width : DEFAULT_MENU_W;
+    const height = rect && rect.height > 0 ? rect.height : DEFAULT_MENU_H;
+    setPosition(
+      clampContextMenuPosition(
+        target.x,
+        target.y,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight,
+        target.openUpward ?? false,
+      ),
     );
-    const top = Math.min(
-      Math.max(padding, target.y),
-      Math.max(padding, window.innerHeight - rect.height - padding),
-    );
-    setPosition({ left, top });
   }, [target, playlistSubmenuOpen, creatingPlaylist, playlists.length]);
 
   useEffect(() => {
@@ -115,13 +159,19 @@ export function TrackContextMenu({
     onClose();
   }
 
-  return (
+  return createPortal(
     <div
       ref={menuRef}
       role="menu"
       aria-label={`Actions for ${track.title}`}
-      className="pixel-frame-strong fixed z-50 w-56 bg-[var(--bg-elevated)] p-1.5"
-      style={{ left: position.left, top: position.top }}
+      data-testid="track-context-menu"
+      className="pixel-frame-strong fixed w-56 bg-[#14141A] p-1.5"
+      style={{
+        position: 'fixed',
+        left: position.left,
+        top: position.top,
+        zIndex: 9999,
+      }}
     >
       <div className="mb-1 truncate border-b-2 border-[var(--border-subtle)] px-2.5 pb-1.5 pt-1 font-mono-tech text-[10px] uppercase text-[var(--text-muted)]">
         {track.title}
@@ -134,7 +184,7 @@ export function TrackContextMenu({
           onPlayNow(track);
           onClose();
         }}
-        className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--accent-soft)]"
+        className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--accent-soft)]"
       >
         Play Now
       </button>
@@ -146,7 +196,7 @@ export function TrackContextMenu({
           void enqueueNext(track.id);
           onClose();
         }}
-        className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
       >
         Play Next
       </button>
@@ -158,7 +208,7 @@ export function TrackContextMenu({
           void enqueueEnd(track.id);
           onClose();
         }}
-        className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
       >
         Add to Queue
       </button>
@@ -172,7 +222,7 @@ export function TrackContextMenu({
           void toggleFavourite(track.id);
           onClose();
         }}
-        className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
       >
         <span>{isFav ? 'Remove from Favourites' : 'Add to Favourites'}</span>
         <span className={isFav ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'}>
@@ -184,16 +234,18 @@ export function TrackContextMenu({
         type="button"
         role="menuitem"
         onClick={() => setPlaylistSubmenuOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+        className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
       >
         <span>Add to Playlist</span>
         <span className="text-[var(--text-muted)]">{playlistSubmenuOpen ? '▾' : '▸'}</span>
       </button>
 
       {playlistSubmenuOpen && (
-        <div className="mx-1 my-1 flex flex-col gap-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
+        <div className="mx-1 my-1 flex flex-col gap-0.5 border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1">
           {playlists.length === 0 && !creatingPlaylist && (
-            <div className="px-2 py-1 text-[11px] text-[var(--text-muted)]">No playlists yet</div>
+            <div className="px-2 py-1 font-mono-tech text-[10px] text-[var(--text-muted)]">
+              No playlists yet
+            </div>
           )}
           {playlists.map((pl) => (
             <button
@@ -203,7 +255,7 @@ export function TrackContextMenu({
                 void addTracks(pl.id, [track.id]);
                 onClose();
               }}
-              className="truncate rounded px-2 py-1 text-left text-[11px] text-[var(--text-primary)] hover:bg-[var(--accent-soft)]"
+              className="truncate px-2 py-1 text-left text-[11px] text-[var(--text-primary)] hover:bg-[var(--accent-soft)]"
             >
               {pl.name}
             </button>
@@ -216,11 +268,11 @@ export function TrackContextMenu({
                 value={newPlaylistName}
                 onChange={(e) => setNewPlaylistName(e.target.value)}
                 placeholder="Playlist name"
-                className="min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                className="pixel-input min-w-0 flex-1 px-1.5 py-0.5 text-[11px]"
               />
               <button
                 type="submit"
-                className="rounded bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-primary)]"
+                className="pixel-btn pixel-btn-accent px-2 py-0.5 font-mono-tech text-[10px] uppercase"
               >
                 Add
               </button>
@@ -229,7 +281,7 @@ export function TrackContextMenu({
             <button
               type="button"
               onClick={() => setCreatingPlaylist(true)}
-              className="mt-0.5 rounded border-t border-[var(--border-subtle)] px-2 py-1 text-left text-[11px] text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+              className="mt-0.5 border-t border-[var(--border-subtle)] px-2 py-1 text-left font-mono-tech text-[10px] text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
             >
               + New Playlist…
             </button>
@@ -245,7 +297,7 @@ export function TrackContextMenu({
             void removePlaylistItem(playlistContext.playlistId, playlistContext.position);
             onClose();
           }}
-          className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+          className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
         >
           Remove from Playlist
         </button>
@@ -263,7 +315,7 @@ export function TrackContextMenu({
             if (track.albumId !== null) onGoToAlbum(track.albumId);
             onClose();
           }}
-          className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+          className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
         >
           Go to Album
         </button>
@@ -277,11 +329,12 @@ export function TrackContextMenu({
             if (track.artistId !== null) onGoToArtist(track.artistId);
             onClose();
           }}
-          className="flex w-full items-center rounded px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+          className="flex w-full items-center px-2.5 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
         >
           Go to Artist
         </button>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

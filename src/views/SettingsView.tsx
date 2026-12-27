@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import {
+  CheckIcon,
   FolderIcon,
   RefreshIcon,
   SettingsIcon,
@@ -9,6 +10,7 @@ import {
 } from '@/components/icons/PixelIcons';
 import { CartridgePanel } from '@/components/layout/CartridgePanel';
 import { clearPlayHistory } from '@/lib/ipc';
+import { THEME_PRESET_LIST } from '@/lib/themes';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { StageMode } from '@/types/music';
@@ -22,8 +24,12 @@ const STAGE_MODES: readonly StageMode[] = ['ruins', 'bars', 'wave', 'matrix', 's
 export function SettingsView({ onClose }: SettingsViewProps) {
   const appInfo = useSettingsStore((s) => s.appInfo);
   const settings = useSettingsStore((s) => s.settings);
+  const themeAccent = useSettingsStore((s) => s.themeAccent);
+  const setThemeAccent = useSettingsStore((s) => s.setThemeAccent);
   const stageMode = useSettingsStore((s) => s.stageMode);
   const setStageMode = useSettingsStore((s) => s.setStageMode);
+  const visualizerParticles = useSettingsStore((s) => s.visualizerParticles);
+  const setVisualizerParticles = useSettingsStore((s) => s.setVisualizerParticles);
   const ipcAvailable = useSettingsStore((s) => s.ipcAvailable);
   const isLoading = useSettingsStore((s) => s.isLoading);
   const isSaving = useSettingsStore((s) => s.isSaving);
@@ -205,17 +211,70 @@ export function SettingsView({ onClose }: SettingsViewProps) {
           </div>
         </div>
 
-        {/* Stage Visual Mode */}
+        {/* Theme / Accent Color Presets */}
+        <div className="pixel-frame bg-[var(--bg-base)] p-4">
+          <div>
+            <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
+              THEME // COLOR
+            </h2>
+            <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-muted)]">
+              Applies instantly across UI accents and all 320×180 visualizer modes.
+            </p>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Theme color preset"
+            className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+          >
+            {THEME_PRESET_LIST.map((preset) => {
+              const isActive = themeAccent === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  data-testid={`theme-card-${preset.id}`}
+                  aria-checked={isActive}
+                  onClick={() => void setThemeAccent(preset.id)}
+                  className={`pixel-btn w-full justify-between px-3.5 py-3 text-left ${
+                    isActive ? 'pixel-btn-active' : ''
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    {/* Crisp 2-tone pixel color block preview */}
+                    <span
+                      aria-hidden="true"
+                      className="flex h-6 w-8 shrink-0 overflow-hidden border-2 border-[#2A2A33] bg-[#0A0A0C]"
+                    >
+                      <span className="h-full flex-1" style={{ backgroundColor: preset.primary }} />
+                      <span className="h-full flex-1" style={{ backgroundColor: preset.secondary }} />
+                    </span>
+                    <span className="text-xs font-medium text-[var(--text-primary)]">
+                      {preset.label}
+                    </span>
+                  </span>
+                  {isActive && (
+                    <span className="flex items-center gap-1 font-pixel text-[8px] uppercase text-[var(--accent-primary)]">
+                      <CheckIcon size={11} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stage Visual Mode & Visualizer Particles */}
         <div className="pixel-frame bg-[var(--bg-base)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <VisualizerIcon size={15} className="text-[var(--accent-primary)]" />
               <div>
                 <h2 className="font-pixel text-[9px] uppercase text-[var(--text-secondary)]">
-                  320×180 STAGE MODE
+                  VISUALIZER &amp; STAGE
                 </h2>
                 <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-muted)]">
-                  FFT halts when paused, hidden, occluded by expanded panel, or STILL.
+                  FFT halts automatically when paused, hidden, on a panel, or in STILL mode.
                 </p>
               </div>
             </div>
@@ -233,6 +292,30 @@ export function SettingsView({ onClose }: SettingsViewProps) {
                   {m}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="mt-3 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-medium text-[var(--text-primary)]">
+                  Falling Pixel Particles
+                </div>
+                <p className="mt-0.5 font-mono-tech text-[10px] text-[var(--text-muted)]">
+                  Show subtle reactive pixel snow/motes across RUINS, BARS, and MATRIX modes.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="toggle-visualizer-particles"
+                aria-pressed={visualizerParticles}
+                onClick={() => void setVisualizerParticles(!visualizerParticles)}
+                className={`pixel-btn h-7 min-w-[58px] px-3 font-pixel text-[8px] uppercase ${
+                  visualizerParticles ? 'pixel-btn-active text-[var(--accent-primary)]' : ''
+                }`}
+              >
+                {visualizerParticles ? 'ON' : 'OFF'}
+              </button>
             </div>
           </div>
         </div>

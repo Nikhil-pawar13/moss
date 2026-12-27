@@ -127,7 +127,7 @@ pub(crate) const TRACK_SELECT_COLUMNS: &str = "
     t.path,
     t.title,
     t.artist_id,
-    ar.name AS artist_name,
+    COALESCE(t.artist_display, ar.name) AS artist_name,
     t.album_id,
     al.title AS album_title,
     t.track_number,
@@ -415,27 +415,151 @@ pub fn insert_or_update_artwork_asset(
     })
 }
 
+/// Returns `true` when an artist string is empty or a placeholder such as `"Unknown Artist"`.
+pub fn is_placeholder_artist(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unknown artist")
+}
+
+/// Replaces case-insensitive occurrences of a needle with a delimiter sentinel.
+fn replace_ascii_case_insensitive(input: &str, needle: &str, replacement: &str) -> String {
+    let lower = input.to_ascii_lowercase();
+    let needle_lower = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0;
+
+    while let Some(rel) = lower[cursor..].find(&needle_lower) {
+        let idx = cursor + rel;
+        let end = idx + needle_lower.len();
+        // Guard against splitting mid-UTF-8 char (all needles are pure ASCII).
+        if input.is_char_boundary(idx) && input.is_char_boundary(end) {
+            out.push_str(&input[cursor..idx]);
+            out.push_str(replacement);
+            cursor = end;
+        } else {
+            out.push_str(&input[cursor..=idx]);
+            cursor = idx + 1;
+        }
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
+/// Parses individual artist credits from a raw artist tag by splitting on
+/// `;`, `, `, ` feat. `, ` ft. `, and ` featuring ` (case-insensitive for feat/ft/featuring).
+/// Drops empty strings and `"Unknown Artist"`, deduplicating case-insensitively.
+pub fn split_artist_credits(raw: &str) -> Vec<String> {
+    let mut normalized = raw.replace(';', "\x1F").replace(", ", "\x1F");
+    for sep in [" feat. ", " ft. ", " featuring "] {
+        normalized = replace_ascii_case_insensitive(&normalized, sep, "\x1F");
+    }
+
+    let mut credits = Vec::new();
+    let mut seen_lower = std::collections::HashSet::new();
+    for segment in normalized.split('\x1F') {
+        let trimmed = segment.trim();
+        if is_placeholder_artist(trimmed) {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if seen_lower.insert(key) {
+            credits.push(trimmed.to_string());
+        }
+    }
+    credits
+}
+
+/// Preserves the raw/joined artist credit string for display unless missing or placeholder.
+pub fn normalize_artist_display(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if split_artist_credits(trimmed).is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 fn get_or_create_artist_in_tx(
     tx: &Transaction<'_>,
     name: &str,
     artwork_id: Option<i64>,
 ) -> AppResult<i64> {
     let trimmed = name.trim();
+    if let Some(existing_id) = tx
+        .query_row(
+            "SELECT id FROM artists WHERE LOWER(name) = LOWER(?1) LIMIT 1",
+            [trimmed],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+    {
+        if let Some(aw_id) = artwork_id {
+            tx.execute(
+                "UPDATE artists SET artwork_id = COALESCE(artwork_id, ?1), updated_at = unixepoch()
+                 WHERE id = ?2",
+                params![aw_id, existing_id],
+            )?;
+        }
+        return Ok(existing_id);
+    }
+
     tx.execute(
         "INSERT OR IGNORE INTO artists (name, artwork_id) VALUES (?1, ?2)",
         params![trimmed, artwork_id],
     )?;
-    if let Some(aw_id) = artwork_id {
+    let id: i64 = tx.query_row(
+        "SELECT id FROM artists WHERE LOWER(name) = LOWER(?1) LIMIT 1",
+        [trimmed],
+        |r| r.get(0),
+    )?;
+    Ok(id)
+}
+
+/// One-time (and idempotent) backfill populating `track_artists` and `tracks.artist_display`
+/// from existing artist rows without touching playlists, favourites, or play history.
+pub fn backfill_track_artists_in_tx(tx: &Transaction<'_>) -> AppResult<()> {
+    let rows: Vec<(i64, Option<String>, Option<i64>)> = {
+        let mut stmt = tx.prepare(
+            "SELECT t.id, COALESCE(t.artist_display, ar.name), t.artwork_id
+             FROM tracks t
+             LEFT JOIN artists ar ON ar.id = t.artist_id",
+        )?;
+        let iter = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let mut list = Vec::new();
+        for item in iter {
+            list.push(item?);
+        }
+        list
+    };
+
+    for (track_id, raw_artist, artwork_id) in rows {
+        tx.execute("DELETE FROM track_artists WHERE track_id = ?1", [track_id])?;
+        let display = normalize_artist_display(raw_artist.as_deref());
+        let credits = raw_artist
+            .as_deref()
+            .map(split_artist_credits)
+            .unwrap_or_default();
+
+        let mut primary_id: Option<i64> = None;
+        for credit in credits {
+            let aid = get_or_create_artist_in_tx(tx, &credit, artwork_id)?;
+            if primary_id.is_none() {
+                primary_id = Some(aid);
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO track_artists (track_id, artist_id) VALUES (?1, ?2)",
+                params![track_id, aid],
+            )?;
+        }
+
         tx.execute(
-            "UPDATE artists SET artwork_id = COALESCE(artwork_id, ?1), updated_at = unixepoch()
-             WHERE name = ?2",
-            params![aw_id, trimmed],
+            "UPDATE tracks SET artist_id = ?1, artist_display = ?2 WHERE id = ?3",
+            params![primary_id, display, track_id],
         )?;
     }
-    let id: i64 = tx.query_row("SELECT id FROM artists WHERE name = ?1", [trimmed], |r| {
-        r.get(0)
-    })?;
-    Ok(id)
+
+    prune_orphans_in_tx(tx)?;
+    Ok(())
 }
 
 fn get_or_create_album_in_tx(
@@ -491,18 +615,46 @@ pub fn upsert_track_in_tx(tx: &Transaction<'_>, input: &UpsertTrackInput) -> App
         |r| r.get(0),
     )?;
 
-    let artist_id = match input.artist.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(name) => Some(get_or_create_artist_in_tx(tx, name, input.artwork_id)?),
-        None => None,
-    };
+    let artist_display = normalize_artist_display(input.artist.as_deref());
+    let credits = input
+        .artist
+        .as_deref()
+        .map(split_artist_credits)
+        .unwrap_or_default();
 
+    let mut linked_artist_ids: Vec<(String, i64)> = Vec::with_capacity(credits.len());
+    for credit in &credits {
+        let aid = get_or_create_artist_in_tx(tx, credit, input.artwork_id)?;
+        linked_artist_ids.push((credit.to_ascii_lowercase(), aid));
+    }
+
+    let artist_id = linked_artist_ids.first().map(|(_, id)| *id);
+
+    // Never create standalone 0-track ghost artist rows from `album_artist` alone:
+    // match against this track's own parsed credits or already-linked track artists, else primary artist.
     let album_artist_id = match input
         .album_artist
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !is_placeholder_artist(s))
     {
-        Some(name) => Some(get_or_create_artist_in_tx(tx, name, input.artwork_id)?),
+        Some(aa_name) => {
+            let aa_lower = aa_name.to_ascii_lowercase();
+            if let Some((_, aid)) = linked_artist_ids.iter().find(|(n, _)| *n == aa_lower) {
+                Some(*aid)
+            } else {
+                tx.query_row(
+                    "SELECT ar.id FROM artists ar
+                     INNER JOIN track_artists ta ON ta.artist_id = ar.id
+                     WHERE LOWER(ar.name) = LOWER(?1)
+                     LIMIT 1",
+                    [aa_name],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?
+                .or(artist_id)
+            }
+        }
         None => artist_id,
     };
 
@@ -519,15 +671,16 @@ pub fn upsert_track_in_tx(tx: &Transaction<'_>, input: &UpsertTrackInput) -> App
 
     tx.execute(
         "INSERT INTO tracks (
-            library_root_id, provider_id, path, title, artist_id, album_id, artwork_id,
+            library_root_id, provider_id, path, title, artist_id, artist_display, album_id, artwork_id,
             track_number, disc_number, year, genre, duration_ms, sample_rate,
             bitrate_kbps, channels, format, file_size_bytes, mtime_ms, updated_at
          )
-         VALUES (?1, 'local', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, unixepoch())
+         VALUES (?1, 'local', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, unixepoch())
          ON CONFLICT(provider_id, path) DO UPDATE SET
             library_root_id = excluded.library_root_id,
             title = excluded.title,
             artist_id = excluded.artist_id,
+            artist_display = excluded.artist_display,
             album_id = excluded.album_id,
             artwork_id = excluded.artwork_id,
             track_number = excluded.track_number,
@@ -547,6 +700,7 @@ pub fn upsert_track_in_tx(tx: &Transaction<'_>, input: &UpsertTrackInput) -> App
             input.path,
             input.title,
             artist_id,
+            artist_display,
             album_id,
             input.artwork_id,
             input.track_number,
@@ -562,6 +716,19 @@ pub fn upsert_track_in_tx(tx: &Transaction<'_>, input: &UpsertTrackInput) -> App
             input.mtime_ms,
         ],
     )?;
+
+    let track_id: i64 = tx.query_row(
+        "SELECT id FROM tracks WHERE provider_id = 'local' AND path = ?1",
+        [&input.path],
+        |r| r.get(0),
+    )?;
+    tx.execute("DELETE FROM track_artists WHERE track_id = ?1", [track_id])?;
+    for (_, aid) in linked_artist_ids {
+        tx.execute(
+            "INSERT OR IGNORE INTO track_artists (track_id, artist_id) VALUES (?1, ?2)",
+            params![track_id, aid],
+        )?;
+    }
 
     Ok(!existed)
 }
@@ -594,8 +761,7 @@ pub fn prune_orphans_in_tx(tx: &Transaction<'_>) -> AppResult<()> {
     )?;
     tx.execute(
         "DELETE FROM artists
-         WHERE id NOT IN (SELECT DISTINCT artist_id FROM tracks WHERE artist_id IS NOT NULL)
-           AND id NOT IN (SELECT DISTINCT album_artist_id FROM albums WHERE album_artist_id IS NOT NULL)",
+         WHERE id NOT IN (SELECT DISTINCT artist_id FROM track_artists)",
         [],
     )?;
     Ok(())
@@ -603,8 +769,9 @@ pub fn prune_orphans_in_tx(tx: &Transaction<'_>) -> AppResult<()> {
 
 pub fn get_tracks(db: &Database, query: Option<TrackQuery>) -> AppResult<Vec<TrackRow>> {
     let q = query.unwrap_or_default();
+    let is_added = q.sort_by.as_deref() == Some("added");
     let sort_col = match q.sort_by.as_deref() {
-        Some("artist") => "COALESCE(ar.name, '') COLLATE NOCASE",
+        Some("artist") => "COALESCE(t.artist_display, ar.name, '') COLLATE NOCASE",
         Some("album") => "COALESCE(al.title, '') COLLATE NOCASE",
         Some("duration") => "t.duration_ms",
         Some("year") => "COALESCE(t.year, 0)",
@@ -615,6 +782,11 @@ pub fn get_tracks(db: &Database, query: Option<TrackQuery>) -> AppResult<Vec<Tra
         Some("desc") | Some("DESC") => "DESC",
         _ => "ASC",
     };
+    let tie_break = if is_added {
+        format!("t.id {sort_dir}")
+    } else {
+        "t.title COLLATE NOCASE ASC, t.id ASC".to_string()
+    };
     let limit = q.limit.unwrap_or(1000).clamp(1, 5000);
     let offset = q.offset.unwrap_or(0).max(0);
 
@@ -624,7 +796,7 @@ pub fn get_tracks(db: &Database, query: Option<TrackQuery>) -> AppResult<Vec<Tra
          LEFT JOIN artists ar ON ar.id = t.artist_id
          LEFT JOIN albums al ON al.id = t.album_id
          LEFT JOIN artwork_assets aw ON aw.id = COALESCE(t.artwork_id, al.artwork_id)
-         ORDER BY {sort_col} {sort_dir}, t.title COLLATE NOCASE ASC, t.id ASC
+         ORDER BY {sort_col} {sort_dir}, {tie_break}
          LIMIT ?1 OFFSET ?2"
     );
 
@@ -716,13 +888,17 @@ pub fn get_artists(db: &Database) -> AppResult<Vec<ArtistSummary>> {
                 ar.id,
                 ar.name,
                 COUNT(DISTINCT t.album_id) AS album_count,
-                COUNT(t.id) AS track_count,
+                COUNT(DISTINCT ta.track_id) AS track_count,
                 COALESCE(aw.thumb_path, aw.cache_path) AS artwork_thumb_path,
                 aw.dominant_hex
              FROM artists ar
-             LEFT JOIN tracks t ON t.artist_id = ar.id
+             INNER JOIN track_artists ta ON ta.artist_id = ar.id
+             INNER JOIN tracks t ON t.id = ta.track_id
              LEFT JOIN artwork_assets aw ON aw.id = ar.artwork_id
+             WHERE TRIM(ar.name) <> ''
+               AND LOWER(TRIM(ar.name)) <> 'unknown artist'
              GROUP BY ar.id
+             HAVING COUNT(DISTINCT ta.track_id) > 0
              ORDER BY ar.name COLLATE NOCASE ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -748,10 +924,11 @@ pub fn get_artist_tracks(db: &Database, artist_id: i64) -> AppResult<Vec<TrackRo
     let sql = format!(
         "SELECT {TRACK_SELECT_COLUMNS}
          FROM tracks t
+         INNER JOIN track_artists ta ON ta.track_id = t.id
          LEFT JOIN artists ar ON ar.id = t.artist_id
          LEFT JOIN albums al ON al.id = t.album_id
          LEFT JOIN artwork_assets aw ON aw.id = COALESCE(t.artwork_id, al.artwork_id)
-         WHERE t.artist_id = ?1
+         WHERE ta.artist_id = ?1
          ORDER BY COALESCE(al.year, 0) DESC, COALESCE(al.title, '') COLLATE NOCASE ASC,
                   COALESCE(t.disc_number, 1) ASC, COALESCE(t.track_number, 9999) ASC, t.title COLLATE NOCASE ASC"
     );
@@ -817,7 +994,7 @@ pub fn get_library_stats(db: &Database) -> AppResult<LibraryStats> {
         let album_count: i64 =
             conn.query_row("SELECT COUNT(*) FROM albums", [], |r| r.get(0))?;
         let artist_count: i64 =
-            conn.query_row("SELECT COUNT(*) FROM artists", [], |r| r.get(0))?;
+            conn.query_row("SELECT COUNT(DISTINCT artist_id) FROM track_artists", [], |r| r.get(0))?;
         let root_count: i64 =
             conn.query_row("SELECT COUNT(*) FROM library_roots", [], |r| r.get(0))?;
         Ok(LibraryStats {
@@ -827,4 +1004,212 @@ pub fn get_library_stats(db: &Database) -> AppResult<LibraryStats> {
             root_count,
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_input(root_id: i64, path: &str, title: &str, artist: Option<&str>, album: Option<&str>, album_artist: Option<&str>) -> UpsertTrackInput {
+        UpsertTrackInput {
+            library_root_id: root_id,
+            path: path.into(),
+            title: title.into(),
+            artist: artist.map(str::to_string),
+            album: album.map(str::to_string),
+            album_artist: album_artist.map(str::to_string),
+            track_number: Some(1),
+            disc_number: Some(1),
+            year: Some(2020),
+            genre: None,
+            duration_ms: 180_000,
+            sample_rate: Some(44_100),
+            bitrate_kbps: Some(900),
+            channels: Some(2),
+            format: "flac".into(),
+            file_size_bytes: 1000,
+            mtime_ms: 1000,
+            artwork_id: None,
+        }
+    }
+
+    #[test]
+    fn split_artist_credits_handles_all_delimiters_and_excludes_placeholders() {
+        assert_eq!(
+            split_artist_credits("Charlie Puth, Selena Gomez"),
+            vec!["Charlie Puth", "Selena Gomez"]
+        );
+        assert_eq!(
+            split_artist_credits("Artist A; Artist B FEAT. Artist C Ft. Artist D featuring artist a"),
+            vec!["Artist A", "Artist B", "Artist C", "Artist D"]
+        );
+        assert!(split_artist_credits("").is_empty());
+        assert!(split_artist_credits("   ").is_empty());
+        assert!(split_artist_credits("Unknown Artist").is_empty());
+        assert_eq!(
+            split_artist_credits("Real Name; Unknown Artist"),
+            vec!["Real Name"]
+        );
+    }
+
+    #[test]
+    fn multi_artist_normalization_prevents_ghosts_and_queries_via_join_table() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("moss_art_{}_{}", std::process::id(), nanos));
+        fs::create_dir_all(&dir).unwrap();
+
+        let db = Database::open_in_memory().unwrap();
+        let root = add_library_root(&db, dir.to_str().unwrap()).unwrap();
+
+        db.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            // Multi-artist track with standalone album_artist that must NOT become a 0-track ghost.
+            upsert_track_in_tx(
+                &tx,
+                &make_input(
+                    root.id,
+                    "/music/we_dont_talk.flac",
+                    "We Don't Talk Anymore",
+                    Some("Charlie Puth, Selena Gomez"),
+                    Some("Nine Track Mind"),
+                    Some("Various Artists"),
+                ),
+            )?;
+            // Solo track for Selena Gomez on a different album.
+            upsert_track_in_tx(
+                &tx,
+                &make_input(
+                    root.id,
+                    "/music/lose_you.flac",
+                    "Lose You To Love Me",
+                    Some("Selena Gomez"),
+                    Some("Rare"),
+                    Some("Selena Gomez"),
+                ),
+            )?;
+            // Missing / placeholder artist track must NOT create an Unknown Artist row.
+            upsert_track_in_tx(
+                &tx,
+                &make_input(
+                    root.id,
+                    "/music/mystery.wav",
+                    "Mystery",
+                    Some("Unknown Artist"),
+                    None,
+                    None,
+                ),
+            )?;
+            upsert_track_in_tx(
+                &tx,
+                &make_input(root.id, "/music/blank.wav", "Blank", None, None, None),
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+
+        // Tracks preserve full raw credit string (or None for missing/placeholder).
+        let tracks = get_tracks(&db, None).unwrap();
+        let duet = tracks.iter().find(|t| t.title == "We Don't Talk Anymore").unwrap();
+        assert_eq!(duet.artist_name.as_deref(), Some("Charlie Puth, Selena Gomez"));
+        let mystery = tracks.iter().find(|t| t.title == "Mystery").unwrap();
+        assert_eq!(mystery.artist_name, None);
+
+        // Artists view contains ONLY Charlie Puth (1 trk, 1 alb) and Selena Gomez (2 trk, 2 alb).
+        let artists = get_artists(&db).unwrap();
+        assert_eq!(artists.len(), 2);
+        assert_eq!(artists[0].name, "Charlie Puth");
+        assert_eq!(artists[0].track_count, 1);
+        assert_eq!(artists[0].album_count, 1);
+        assert_eq!(artists[1].name, "Selena Gomez");
+        assert_eq!(artists[1].track_count, 2);
+        assert_eq!(artists[1].album_count, 2);
+
+        // Both artists return the duet through `track_artists`.
+        let charlie_tracks = get_artist_tracks(&db, artists[0].id).unwrap();
+        assert_eq!(charlie_tracks.len(), 1);
+        let selena_tracks = get_artist_tracks(&db, artists[1].id).unwrap();
+        assert_eq!(selena_tracks.len(), 2);
+
+        // Stats match `get_artists()` count.
+        let stats = get_library_stats(&db).unwrap();
+        assert_eq!(stats.artist_count, 2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backfill_splits_legacy_artists_without_deleting_user_data() {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("moss_bf_{}_{}", std::process::id(), nanos));
+        fs::create_dir_all(&dir).unwrap();
+
+        let db = Database::open_in_memory().unwrap();
+        let root = add_library_root(&db, dir.to_str().unwrap()).unwrap();
+
+        let track_id: i64 = db
+            .with_conn(|conn| {
+                conn.execute("INSERT INTO artists (name) VALUES ('Alpha feat. Beta')", [])?;
+                let legacy_aid = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO tracks (library_root_id, provider_id, path, title, artist_id, format)
+                     VALUES (?1, 'local', '/music/legacy.mp3', 'Legacy', ?2, 'mp3')",
+                    params![root.id, legacy_aid],
+                )?;
+                let tid = conn.last_insert_rowid();
+                // Insert orphan ghost artist, favourite, playlist item, and history row.
+                conn.execute("INSERT INTO artists (name) VALUES ('Ghost Artist')", [])?;
+                conn.execute("INSERT INTO favourites (track_id) VALUES (?1)", [tid])?;
+                conn.execute("INSERT INTO playlists (name) VALUES ('Saved')", [])?;
+                let pid = conn.last_insert_rowid();
+                conn.execute(
+                    "INSERT INTO playlist_items (playlist_id, track_id, position) VALUES (?1, ?2, 0)",
+                    params![pid, tid],
+                )?;
+                conn.execute(
+                    "INSERT INTO play_history (track_id, played_ms, completed) VALUES (?1, 60000, 1)",
+                    [tid],
+                )?;
+                Ok(tid)
+            })
+            .unwrap();
+
+        db.with_conn_mut(|conn| {
+            let tx = conn.transaction()?;
+            backfill_track_artists_in_tx(&tx)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+
+        let artists = get_artists(&db).unwrap();
+        assert_eq!(
+            artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            vec!["Alpha", "Beta"]
+        );
+        // Raw credit preserved on track display, user data completely untouched.
+        let tracks = get_tracks(&db, None).unwrap();
+        assert_eq!(tracks[0].artist_name.as_deref(), Some("Alpha feat. Beta"));
+        assert!(db
+            .with_conn(|c| Ok(c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM favourites WHERE track_id = ?1)",
+                [track_id],
+                |r| r.get::<_, bool>(0),
+            )?))
+            .unwrap());
+        assert_eq!(
+            db.with_conn(|c| Ok(c.query_row("SELECT COUNT(*) FROM playlist_items", [], |r| r.get::<_, i64>(0))?))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            db.with_conn(|c| Ok(c.query_row("SELECT COUNT(*) FROM play_history", [], |r| r.get::<_, i64>(0))?))
+                .unwrap(),
+            1
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

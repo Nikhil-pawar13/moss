@@ -204,6 +204,7 @@ pub fn run() {
             commands::favourites::get_recently_played,
             commands::favourites::get_most_played,
             commands::favourites::clear_play_history,
+            commands::favourites::get_home_recommendations,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Moss desktop application");

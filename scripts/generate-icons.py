@@ -1,111 +1,112 @@
 #!/usr/bin/env python3
-"""Generate crisp pixel-art PNG icons for Moss Desktop (stdlib only)."""
+"""Generate Moss Desktop Tauri icons, tray icon, and favicon from the master logo.
+
+Source of truth: assets/moss-logo.png (or assets/moss logo.png).
+Requires Pillow (PIL) for high-quality Lanczos resampling.
+"""
 
 from pathlib import Path
-import struct
-import zlib
+from PIL import Image, ImageDraw
 
-# Palette matching Moss design tokens
-BG = (0x0A, 0x0A, 0x0C, 0xFF)
-SURFACE = (0x14, 0x14, 0x18, 0xFF)
-BORDER = (0x3A, 0x3A, 0x46, 0xFF)
-CORAL = (0xFF, 0x4E, 0x6B, 0xFF)
-RED = (0xFA, 0x24, 0x3C, 0xFF)
-LIGHT = (0xF2, 0xF0, 0xEC, 0xFF)
-TRANSPARENT = (0x00, 0x00, 0x00, 0x00)
+ROOT = Path(__file__).resolve().parent.parent
+ICONS_DIR = ROOT / "src-tauri" / "icons"
+PUBLIC_DIR = ROOT / "public"
 
-# 16x16 pixel-art Moss monolith / audio bar glyph
-# '.' = background/transparent, 's' = surface, 'b' = border, 'c' = coral, 'r' = red, 'w' = highlight
-APP_GRID = [
-    "..bbbbbbbbbbbb..",
-    ".bssssssssssssb.",
-    "bssssssssssssssb",
-    "bss..........ssb",
-    "bss...w..w...ssb",
-    "bss...c..c...ssb",
-    "bss...cwwc...ssb",
-    "bss.w.cccc.w.ssb",
-    "bss.c.cccc.c.ssb",
-    "bss.c.crrc.c.ssb",
-    "bss.r.rrrr.r.ssb",
-    "bss.r.rrrr.r.ssb",
-    "bss.r.rrrr.r.ssb",
-    "bssssssssssssssb",
-    ".bssssssssssssb.",
-    "..bbbbbbbbbbbb..",
-]
-
-# High-contrast transparent 16x16 glyph for Linux tray/panel bars
-TRAY_GRID = [
-    "................",
-    "................",
-    ".....w....w.....",
-    ".....c....c.....",
-    ".....c.ww.c.....",
-    ".....c.cc.c.....",
-    "...w.c.cc.c.w...",
-    "...c.c.cc.c.c...",
-    "...c.r.cc.r.c...",
-    "...c.r.cr.r.c...",
-    "...r.r.rr.r.r...",
-    "...r.r.rr.r.r...",
-    "...r.r.rr.r.r...",
-    "...bbbbbbbbbb...",
-    "................",
-    "................",
-]
+BG_COLOR = (0x0A, 0x0A, 0x0C, 0xFF)
+BORDER_COLOR = (0x2A, 0x2A, 0x33, 0xFF)
 
 
-def png_chunk(chunk_type: bytes, data: bytes) -> bytes:
-    crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-    return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+def resolve_source_logo() -> Path:
+    for candidate in ("moss-logo.png", "moss logo.png"):
+        path = ROOT / "assets" / candidate
+        if path.exists():
+            return path
+    raise FileNotFoundError("Could not find assets/moss-logo.png or assets/moss logo.png")
 
 
-def write_rgba_png(path: Path, size: int, grid: list[str], opaque_bg: bool) -> None:
-    scale = size // 16
-    assert size % 16 == 0, f"Expected multiple of 16, got {size}"
-    palette = {
-        ".": BG if opaque_bg else TRANSPARENT,
-        "s": SURFACE if opaque_bg else TRANSPARENT,
-        "b": BORDER if opaque_bg else LIGHT,
-        "c": CORAL,
-        "r": RED,
-        "w": LIGHT,
-    }
+def trim_alpha(img: Image.Image, threshold: int = 16) -> Image.Image:
+    alpha = img.getchannel("A")
+    bbox = alpha.point(lambda v: 255 if v > threshold else 0).getbbox()
+    if not bbox:
+        return img
+    return img.crop(bbox)
 
-    raw = bytearray()
-    for gy in range(16):
-        row = bytearray([0])  # filter type 0 (None)
-        for gx in range(16):
-            ch = grid[gy][gx]
-            rgba = palette[ch]
-            # Subtle inner corner pixel accents for larger app icons
-            if opaque_bg and ch == "s" and (gx in (2, 13) and gy in (2, 13)):
-                rgba = BORDER
-            row.extend(rgba * scale)
-        for _ in range(scale):
-            raw.extend(row)
 
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    idat = zlib.compress(bytes(raw), level=9)
-    png = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", ihdr) + png_chunk(b"IDAT", idat) + png_chunk(b"IEND", b"")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
+def make_app_icon(mark: Image.Image, size: int, fill_ratio: float, draw_border: bool) -> Image.Image:
+    canvas = Image.new("RGBA", (size, size), BG_COLOR)
+    if draw_border:
+        draw = ImageDraw.Draw(canvas)
+        border_w = max(1, size // 64)
+        draw.rectangle(
+            [border_w // 2, border_w // 2, size - 1 - border_w // 2, size - 1 - border_w // 2],
+            outline=BORDER_COLOR,
+            width=border_w,
+        )
+
+    target_w = max(1, int(round(size * fill_ratio)))
+    aspect = mark.height / max(1, mark.width)
+    target_h = max(1, int(round(target_w * aspect)))
+    if target_h > int(round(size * fill_ratio)):
+        target_h = max(1, int(round(size * fill_ratio)))
+        target_w = max(1, int(round(target_h / aspect)))
+
+    resized = mark.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    ox = (size - target_w) // 2
+    oy = (size - target_h) // 2
+    canvas.alpha_composite(resized, (ox, oy))
+    return canvas
+
+
+def make_tray_icon(full_logo: Image.Image, size: int = 32) -> Image.Image:
+    # Tightly crop to the bold coral-red MOSS wordmark + inner wave crest so it stays crisp at 32px.
+    w, h = full_logo.size
+    crop_box = (
+        int(round(w * 0.19)),
+        int(round(h * 0.36)),
+        int(round(w * 0.81)),
+        int(round(h * 0.64)),
+    )
+    cropped = trim_alpha(full_logo.crop(crop_box), threshold=24)
+
+    # Composite onto transparent RGBA canvas at full width with crisp Lanczos resampling.
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    target_w = size
+    aspect = cropped.height / max(1, cropped.width)
+    target_h = max(1, int(round(target_w * aspect)))
+    if target_h > size:
+        target_h = size
+        target_w = max(1, int(round(target_h / aspect)))
+
+    resized = cropped.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    ox = (size - target_w) // 2
+    oy = (size - target_h) // 2
+    canvas.alpha_composite(resized, (ox, oy))
+    return canvas
 
 
 def main() -> None:
-    out_dir = Path(__file__).resolve().parent.parent / "src-tauri" / "icons"
-    specs = [
-        ("32x32.png", 32, APP_GRID, True),
-        ("128x128.png", 128, APP_GRID, True),
-        ("128x128@2x.png", 256, APP_GRID, True),
-        ("icon.png", 512, APP_GRID, True),
-        ("tray.png", 32, TRAY_GRID, False),
+    source_path = resolve_source_logo()
+    full_logo = Image.open(source_path).convert("RGBA")
+    mark = trim_alpha(full_logo, threshold=16)
+
+    ICONS_DIR.mkdir(parents=True, exist_ok=True)
+    PUBLIC_DIR.mkdir(parents=True, exist_ok=True)
+
+    outputs: list[tuple[Path, Image.Image]] = [
+        (ICONS_DIR / "icon.png", make_app_icon(mark, 512, fill_ratio=0.88, draw_border=True)),
+        (ICONS_DIR / "128x128@2x.png", make_app_icon(mark, 256, fill_ratio=0.88, draw_border=True)),
+        (ICONS_DIR / "128x128.png", make_app_icon(mark, 128, fill_ratio=0.88, draw_border=True)),
+        (ICONS_DIR / "32x32.png", make_app_icon(mark, 32, fill_ratio=0.94, draw_border=False)),
+        (ICONS_DIR / "tray.png", make_tray_icon(full_logo, size=32)),
+        (PUBLIC_DIR / "favicon.png", make_app_icon(mark, 64, fill_ratio=0.92, draw_border=False)),
     ]
-    for name, size, grid, opaque in specs:
-        dest = out_dir / name
-        write_rgba_png(dest, size, grid, opaque)
-        print(f"wrote {dest} ({size}x{size})")
+
+    for dest, img in outputs:
+        assert img.mode == "RGBA", f"{dest} must be RGBA"
+        img.save(dest, format="PNG", optimize=True)
+        print(f"wrote {dest} ({img.width}x{img.height} {img.mode}, {dest.stat().st_size} bytes)")
+
+    print(f"source: {source_path} ({full_logo.width}x{full_logo.height} {full_logo.mode})")
 
 
 if __name__ == "__main__":

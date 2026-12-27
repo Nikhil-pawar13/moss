@@ -1,5 +1,6 @@
 use rusqlite::Connection;
 
+use crate::db::repo::library::backfill_track_artists_in_tx;
 use crate::error::AppResult;
 
 pub struct Migration {
@@ -18,6 +19,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         name: "0002_phase2_artwork",
         sql: include_str!("migrations/0002_phase2_artwork.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "0003_track_artists",
+        sql: include_str!("migrations/0003_track_artists.sql"),
     },
 ];
 
@@ -60,6 +66,9 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<usize> {
 
         let tx = conn.transaction()?;
         tx.execute_batch(migration.sql)?;
+        if migration.version == 3 {
+            backfill_track_artists_in_tx(&tx)?;
+        }
         tx.execute(
             "INSERT INTO schema_migrations (version, name) VALUES (?1, ?2)",
             rusqlite::params![migration.version, migration.name],

@@ -1,13 +1,16 @@
 import { create } from 'zustand';
 import { getAppInfo, getSettings, IpcError, isTauriRuntime, setSetting } from '@/lib/ipc';
+import { applyThemePreset, DEFAULT_THEME_ID, resolveThemePreset, type ThemeId } from '@/lib/themes';
 import type { AppInfo, SettingsMap, StageMode, VisualizerMode } from '@/types/music';
 
 interface SettingsState {
   appInfo: AppInfo | null;
   settings: SettingsMap;
+  themeAccent: ThemeId;
   stageMode: StageMode;
   visualizerEnabled: boolean;
   visualizerMode: VisualizerMode;
+  visualizerParticles: boolean;
   ipcAvailable: boolean;
   isLoading: boolean;
   isSaving: boolean;
@@ -17,9 +20,11 @@ interface SettingsState {
   loadAppInfo: () => Promise<void>;
   loadSettings: () => Promise<void>;
   updateSetting: (key: string, value: string) => Promise<boolean>;
+  setThemeAccent: (theme: ThemeId) => Promise<void>;
   setStageMode: (mode: StageMode) => Promise<void>;
   setVisualizerEnabled: (enabled: boolean) => Promise<void>;
   setVisualizerMode: (mode: VisualizerMode) => Promise<void>;
+  setVisualizerParticles: (enabled: boolean) => Promise<void>;
 }
 
 function parseStageMode(value: string | undefined): StageMode {
@@ -50,9 +55,11 @@ function formatIpcError(error: unknown): string {
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   appInfo: null,
   settings: {},
+  themeAccent: DEFAULT_THEME_ID,
   stageMode: 'ruins',
   visualizerEnabled: false,
   visualizerMode: 'bars',
+  visualizerParticles: true,
   ipcAvailable: isTauriRuntime(),
   isLoading: false,
   isSaving: false,
@@ -69,12 +76,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     try {
       const [appInfo, settings] = await Promise.all([getAppInfo(), getSettings()]);
+      const preset = applyThemePreset(settings.theme_accent);
       set({
         appInfo,
         settings,
+        themeAccent: preset.id,
         stageMode: parseStageMode(settings.stage_mode),
         visualizerEnabled: settings.visualizer_enabled === 'true',
         visualizerMode: parseVisualizerMode(settings.visualizer_mode),
+        visualizerParticles: settings.visualizer_particles !== 'false',
         isLoading: false,
       });
     } catch (error: unknown) {
@@ -108,10 +118,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
     try {
       const settings = await getSettings();
+      const preset = applyThemePreset(settings.theme_accent);
       set({
         settings,
+        themeAccent: preset.id,
         visualizerEnabled: settings.visualizer_enabled === 'true',
         visualizerMode: parseVisualizerMode(settings.visualizer_mode),
+        visualizerParticles: settings.visualizer_particles !== 'false',
         isLoading: false,
       });
     } catch (error: unknown) {
@@ -123,14 +136,23 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ isSaving: true, error: null, lastSavedKey: null });
     try {
       const entry = await setSetting(key, value);
+      const nextTheme =
+        entry.key === 'theme_accent'
+          ? applyThemePreset(entry.value).id
+          : get().themeAccent;
       set((state) => ({
         settings: { ...state.settings, [entry.key]: entry.value },
+        themeAccent: nextTheme,
         visualizerEnabled:
           entry.key === 'visualizer_enabled' ? entry.value === 'true' : state.visualizerEnabled,
         visualizerMode:
           entry.key === 'visualizer_mode'
             ? parseVisualizerMode(entry.value)
             : state.visualizerMode,
+        visualizerParticles:
+          entry.key === 'visualizer_particles'
+            ? entry.value !== 'false'
+            : state.visualizerParticles,
         isSaving: false,
         lastSavedKey: entry.key,
       }));
@@ -138,6 +160,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch (error: unknown) {
       set({ error: formatIpcError(error), isSaving: false });
       return false;
+    }
+  },
+
+  setThemeAccent: async (theme) => {
+    const preset = resolveThemePreset(theme);
+    applyThemePreset(preset.id);
+    set({
+      themeAccent: preset.id,
+      settings: { ...get().settings, theme_accent: preset.id },
+    });
+    if (isTauriRuntime()) {
+      await get().updateSetting('theme_accent', preset.id);
     }
   },
 
@@ -159,6 +193,16 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ visualizerMode: mode });
     if (isTauriRuntime()) {
       await get().updateSetting('visualizer_mode', mode);
+    }
+  },
+
+  setVisualizerParticles: async (enabled) => {
+    set({
+      visualizerParticles: enabled,
+      settings: { ...get().settings, visualizer_particles: enabled ? 'true' : 'false' },
+    });
+    if (isTauriRuntime()) {
+      await get().updateSetting('visualizer_particles', enabled ? 'true' : 'false');
     }
   },
 }));

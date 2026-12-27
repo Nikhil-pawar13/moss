@@ -203,17 +203,18 @@ mod tests {
     #[test]
     fn migrations_are_idempotent_and_create_expected_tables() {
         let db = Database::open_in_memory().expect("in-memory db opens");
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), 3);
         assert!(db.foreign_keys_enabled().unwrap());
 
         // Re-running migrations should apply 0 new migrations.
         let applied_again = db.run_migrations().expect("re-running migrations succeeds");
         assert_eq!(applied_again, 0);
-        assert_eq!(db.schema_version().unwrap(), 2);
+        assert_eq!(db.schema_version().unwrap(), 3);
 
         let expected_tables = [
             "library_roots",
             "artists",
+            "track_artists",
             "albums",
             "tracks",
             "tracks_fts",

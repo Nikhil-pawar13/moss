@@ -169,6 +169,8 @@ export function App() {
       onTogglePanel={handleTogglePanel}
       onReturnToStage={handleReturnToStage}
       onFocusSearch={handleFocusSearch}
+      onGoToAlbum={handleGoToAlbum}
+      onGoToArtist={handleGoToArtist}
       stageNode={
         <StageView
           soloMonitor={soloMonitor}

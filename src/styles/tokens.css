@@ -15,10 +15,11 @@
   --text-secondary: #9A9AA6;
   --text-muted: #646470;
 
-  /* Signature Moss accents */
+  /* Signature Moss accents (updated dynamically by theme_accent preset) */
   --accent-primary: #FF4E6B;
   --accent-secondary: #FA243C;
   --accent-soft: rgba(255, 78, 107, 0.12);
+  --accent-border: rgba(255, 78, 107, 0.45);
 
   /* Restrained retro-Apple brand micro-bar (used solely in TopBar wordmark) */
   --stripe-green: #61BB46;

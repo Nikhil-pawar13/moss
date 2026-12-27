@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
+import {
+  TrackContextMenu,
+  type TrackContextMenuTarget,
+} from '@/components/common/TrackContextMenu';
 import {
   ArrowUpIcon,
   CloseIcon,
   DiscIcon,
   HeartFilledIcon,
   HeartOutlineIcon,
+  MoreIcon,
   NextIcon,
   PauseIcon,
   PlayIcon,
@@ -26,6 +31,8 @@ import { usePlayerStore } from '@/stores/playerStore';
 interface PlayerBarProps {
   showReturnToStageArt: boolean;
   onReturnToStage: () => void;
+  onGoToAlbum?: (albumId: number) => void;
+  onGoToArtist?: (artistId: number) => void;
 }
 
 /**
@@ -34,7 +41,12 @@ interface PlayerBarProps {
  * - On the Two-Bay Stage: omits duplicate artwork and shows crisp playback status pip.
  * - When a Cartridge Panel or Solo Monitor is active: shows 44x44 Return-to-Stage art button.
  */
-export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarProps) {
+export function PlayerBar({
+  showReturnToStageArt,
+  onReturnToStage,
+  onGoToAlbum,
+  onGoToArtist,
+}: PlayerBarProps) {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const status = usePlayerStore((s) => s.status);
   const volume = usePlayerStore((s) => s.volume);
@@ -51,6 +63,7 @@ export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarPr
   const next = usePlayerStore((s) => s.next);
   const previous = usePlayerStore((s) => s.previous);
   const seek = usePlayerStore((s) => s.seek);
+  const playTrackById = usePlayerStore((s) => s.playTrackById);
   const toggleQueueDrawer = usePlayerStore((s) => s.toggleQueueDrawer);
   const clearError = usePlayerStore((s) => s.clearError);
 
@@ -62,6 +75,29 @@ export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarPr
   const durationMs = usePlaybackClockStore((s) => s.durationMs);
 
   const [dragMs, setDragMs] = useState<number | null>(null);
+  const [menuTarget, setMenuTarget] = useState<TrackContextMenuTarget | null>(null);
+
+  function openTrackMenu(event: MouseEvent, useButtonRect = false) {
+    if (!currentTrack) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (useButtonRect) {
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      setMenuTarget({
+        track: currentTrack,
+        x: rect.left,
+        y: rect.top - 6,
+        openUpward: true,
+      });
+    } else {
+      setMenuTarget({
+        track: currentTrack,
+        x: event.clientX,
+        y: event.clientY - 6,
+        openUpward: true,
+      });
+    }
+  }
 
   const effectivePositionMs = dragMs ?? positionMs;
   const effectiveDurationMs = durationMs > 0 ? durationMs : currentTrack?.durationMs ?? 0;
@@ -110,7 +146,10 @@ export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarPr
       )}
 
       {/* Left: Context-aware indicator OR Return-to-Stage 44x44 artwork button */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div
+        className="flex min-w-0 items-center gap-3"
+        onContextMenu={(e) => openTrackMenu(e, false)}
+      >
         {showReturnToStageArt ? (
           <button
             type="button"
@@ -173,24 +212,36 @@ export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarPr
         </div>
 
         {currentTrack && (
-          <button
-            type="button"
-            onClick={() => void toggleFavourite(currentTrack.id)}
-            aria-label={
-              isCurrentFav
-                ? 'Remove current track from favourites'
-                : 'Add current track to favourites'
-            }
-            aria-pressed={isCurrentFav}
-            title="Favourite (L)"
-            className={`pixel-btn h-8 w-8 shrink-0 p-0 ${
-              isCurrentFav
-                ? 'pixel-btn-active text-[var(--accent-primary)]'
-                : 'text-[var(--text-muted)]'
-            }`}
-          >
-            {isCurrentFav ? <HeartFilledIcon size={14} /> : <HeartOutlineIcon size={14} />}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void toggleFavourite(currentTrack.id)}
+              aria-label={
+                isCurrentFav
+                  ? 'Remove current track from favourites'
+                  : 'Add current track to favourites'
+              }
+              aria-pressed={isCurrentFav}
+              title="Favourite (L)"
+              className={`pixel-btn h-8 w-8 shrink-0 p-0 ${
+                isCurrentFav
+                  ? 'pixel-btn-active text-[var(--accent-primary)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {isCurrentFav ? <HeartFilledIcon size={14} /> : <HeartOutlineIcon size={14} />}
+            </button>
+            <button
+              type="button"
+              data-testid="playerbar-options-btn"
+              onClick={(e) => openTrackMenu(e, true)}
+              aria-label="Track options"
+              title="More options"
+              className="pixel-btn h-8 w-8 shrink-0 p-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <MoreIcon size={14} />
+            </button>
+          </div>
         )}
       </div>
 
@@ -348,6 +399,14 @@ export function PlayerBar({ showReturnToStageArt, onReturnToStage }: PlayerBarPr
           <span className="font-pixel hidden text-[8px] uppercase xl:inline">QUEUE</span>
         </button>
       </div>
+
+      <TrackContextMenu
+        target={menuTarget}
+        onClose={() => setMenuTarget(null)}
+        onPlayNow={(track) => void playTrackById(track.id)}
+        onGoToAlbum={onGoToAlbum}
+        onGoToArtist={onGoToArtist}
+      />
     </footer>
   );
 }

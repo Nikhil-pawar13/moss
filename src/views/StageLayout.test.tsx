@@ -2,6 +2,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, DEFAULT_STARTUP_PANEL } from '@/App';
+import { PixelSelect } from '@/components/common/PixelSelect';
+import {
+  clampContextMenuPosition,
+  TrackContextMenu,
+} from '@/components/common/TrackContextMenu';
 import { PlayerBar } from '@/components/player/PlayerBar';
 import {
   BARS_MAX_TOP,
@@ -10,6 +15,7 @@ import {
   INNER_RIGHT,
   INNER_TOP,
   PixelRuinsStage,
+  RUINS_STATIC_COLORS,
   STAGE_H,
   STAGE_W,
   WAVE_AMP,
@@ -18,7 +24,10 @@ import {
 import { useLibraryStore } from '@/stores/libraryStore';
 import { usePlayerStore } from '@/stores/playerStore';
 import { usePlaylistStore } from '@/stores/playlistStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { artistMonogram } from '@/views/ArtistsView';
 import { PlaylistsView } from '@/views/PlaylistsView';
+import { SettingsView } from '@/views/SettingsView';
 import { StageView } from '@/views/StageView';
 import type { PlaylistSummary, Track } from '@/types/music';
 
@@ -153,6 +162,13 @@ describe('Phase 5.6–5.7 Layout, Navigation, Playlists & Visualizer', () => {
       isLoading: false,
       error: null,
     });
+
+    useSettingsStore.setState({
+      themeAccent: 'coral',
+      visualizerParticles: true,
+      settings: {},
+    });
+    document.documentElement.removeAttribute('style');
   });
 
   afterEach(() => {
@@ -397,5 +413,193 @@ describe('Phase 5.6–5.7 Layout, Navigation, Playlists & Visualizer', () => {
       const strayFullWidthBars = canvasStub.calls.slice(1).filter((c) => c.w >= 318);
       expect(strayFullWidthBars).toHaveLength(0);
     }
+  });
+
+  it('renders TrackContextMenu into document.body via Portal and clamps far-right/upward coordinates', () => {
+    const clampedRight = clampContextMenuPosition(1270, 50, 224, 260, 1280, 800, false);
+    expect(clampedRight.left).toBe(1046);
+    expect(clampedRight.left + 224).toBeLessThanOrEqual(1272);
+    expect(clampedRight.top).toBe(50);
+
+    const clampedUpward = clampContextMenuPosition(20, 740, 224, 260, 1280, 800, true);
+    expect(clampedUpward.left).toBe(20);
+    expect(clampedUpward.top).toBe(480);
+
+    const clampedTinyViewport = clampContextMenuPosition(5, 5, 224, 260, 200, 200, true);
+    expect(clampedTinyViewport.left).toBe(8);
+    expect(clampedTinyViewport.top).toBe(8);
+
+    act(() => {
+      root.render(
+        <TrackContextMenu
+          target={{ track: SAMPLE_TRACK, x: 1270, y: 760, openUpward: true }}
+          onClose={vi.fn()}
+          onPlayNow={vi.fn()}
+        />,
+      );
+    });
+
+    const menu = document.body.querySelector('[data-testid="track-context-menu"]') as HTMLElement | null;
+    expect(menu).not.toBeNull();
+    // Must be portaled directly into document.body (outside container).
+    expect(menu?.parentElement).toBe(document.body);
+    expect(container.querySelector('[data-testid="track-context-menu"]')).toBeNull();
+    expect(menu?.style.position).toBe('fixed');
+    expect(menu?.style.zIndex).toBe('9999');
+
+    // PixelSelect popover also portals to document.body with fixed positioning and selects options.
+    const onSelect = vi.fn();
+    act(() => {
+      root.render(
+        <PixelSelect
+          value="title"
+          options={[
+            { value: 'title', label: 'Title' },
+            { value: 'artist', label: 'Artist' },
+          ]}
+          onChange={onSelect}
+          ariaLabel="Sort library by"
+        />,
+      );
+    });
+    const trigger = container.querySelector('button[aria-label="Sort library by"]') as HTMLButtonElement | null;
+    expect(trigger).not.toBeNull();
+    act(() => {
+      trigger?.click();
+    });
+    const listbox = document.body.querySelector('[role="listbox"]') as HTMLElement | null;
+    expect(listbox).not.toBeNull();
+    expect(listbox?.parentElement).toBe(document.body);
+    expect(listbox?.style.position).toBe('fixed');
+    expect(listbox?.style.zIndex).toBe('9999');
+    const artistOpt = Array.from(listbox?.querySelectorAll('[role="option"]') ?? []).find(
+      (b) => b.textContent?.trim() === 'Artist',
+    ) as HTMLButtonElement | undefined;
+    act(() => {
+      artistOpt?.click();
+    });
+    expect(onSelect).toHaveBeenCalledWith('artist');
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull();
+  });
+
+  it('StageView renders no-cover pixel glyph without NO COVER ART text and PlayerBar has options button', () => {
+    act(() => {
+      root.render(
+        <StageView
+          soloMonitor={false}
+          onToggleSoloMonitor={vi.fn()}
+          occluded={false}
+          onOpenPanel={vi.fn()}
+          onGoToAlbum={vi.fn()}
+          onGoToArtist={vi.fn()}
+        />,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="stage-no-cover-glyph"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('NO COVER ART');
+
+    act(() => {
+      root.render(<PlayerBar showReturnToStageArt={false} onReturnToStage={vi.fn()} />);
+    });
+    const optsBtn = container.querySelector(
+      '[data-testid="playerbar-options-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(optsBtn).not.toBeNull();
+    act(() => {
+      optsBtn?.click();
+    });
+    expect(document.body.querySelector('[data-testid="track-context-menu"]')).not.toBeNull();
+  });
+
+  it('visualizer_particles defaults to true and toggles cleanly in SettingsView', () => {
+    expect(useSettingsStore.getState().visualizerParticles).toBe(true);
+
+    act(() => {
+      root.render(<SettingsView onClose={vi.fn()} />);
+    });
+
+    const toggle = container.querySelector(
+      '[data-testid="toggle-visualizer-particles"]',
+    ) as HTMLButtonElement | null;
+    expect(toggle).not.toBeNull();
+    expect(toggle?.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle?.textContent?.trim()).toBe('ON');
+
+    act(() => {
+      toggle?.click();
+    });
+
+    expect(useSettingsStore.getState().visualizerParticles).toBe(false);
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle?.textContent?.trim()).toBe('OFF');
+
+    // Sanity check artist monogram tile initials helper.
+    expect(artistMonogram('Charlie Puth')).toBe('CP');
+    expect(artistMonogram('Burial')).toBe('BU');
+    expect(artistMonogram('  ')).toBe('?');
+  });
+
+  it('switches theme_accent in SettingsView and updates CSS custom properties and settingsStore', () => {
+    act(() => {
+      root.render(<SettingsView onClose={vi.fn()} />);
+    });
+
+    const coralCard = container.querySelector('[data-testid="theme-card-coral"]') as HTMLButtonElement | null;
+    const sageCard = container.querySelector('[data-testid="theme-card-sage"]') as HTMLButtonElement | null;
+    const ashCard = container.querySelector('[data-testid="theme-card-ash"]') as HTMLButtonElement | null;
+    expect(coralCard?.getAttribute('aria-checked')).toBe('true');
+
+    act(() => {
+      sageCard?.click();
+    });
+    expect(useSettingsStore.getState().themeAccent).toBe('sage');
+    expect(useSettingsStore.getState().settings.theme_accent).toBe('sage');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#82B378');
+    expect(sageCard?.getAttribute('aria-checked')).toBe('true');
+
+    act(() => {
+      ashCard?.click();
+    });
+    expect(useSettingsStore.getState().themeAccent).toBe('ash');
+    expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#D4D8E2');
+  });
+
+  it('PixelRuinsStage keeps static monolith caps neutral grey and uses active theme color exclusively', () => {
+    useSettingsStore.setState({ visualizerParticles: false });
+    canvasStub.calls.length = 0;
+
+    act(() => {
+      root.render(
+        <PixelRuinsStage
+          mode="ruins"
+          onChangeMode={vi.fn()}
+          isPlaying={false}
+          occluded={false}
+          soloMonitor={false}
+          onToggleSoloMonitor={vi.fn()}
+          primaryHex="#82B378"
+          secondaryHex="#5A8C50"
+        />,
+      );
+    });
+
+    // Zero hardcoded coral pink pixels when active theme is Moss Sage.
+    const coralLeaks = canvasStub.calls.filter(
+      (c) =>
+        c.fillStyle.toUpperCase() === '#FF4E6B' || c.fillStyle.toUpperCase() === '#FA243C',
+    );
+    expect(coralLeaks).toHaveLength(0);
+
+    // Every monolith top edge uses neutral grey #2B2B36 — zero theme-accent cap lines on static buildings.
+    const topEdgeDraws = canvasStub.calls.filter(
+      (c) => c.fillStyle === RUINS_STATIC_COLORS.topEdge && c.h === 1,
+    );
+    expect(topEdgeDraws.length).toBeGreaterThanOrEqual(12);
+
+    // Any accent pixel drawn in RUINS belongs strictly to the moving vertical signal columns (w === 4).
+    const accentDraws = canvasStub.calls.filter((c) => c.fillStyle === '#82B378');
+    expect(accentDraws.length).toBeGreaterThan(0);
+    expect(accentDraws.every((c) => c.w === 4)).toBe(true);
   });
 });
