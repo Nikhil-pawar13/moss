@@ -42,22 +42,26 @@ sudo dnf install ./Moss-0.1.0-1.x86_64.rpm
 ### CachyOS / Arch / Universal Linux (`.AppImage`)
 
 ```bash
+# Required on CachyOS / Arch to run AppImages directly
+sudo pacman -S fuse2
+
+# Make executable and launch
 chmod +x Moss_0.1.0_amd64.AppImage
 ./Moss_0.1.0_amd64.AppImage
 ```
 
+*(Prefer not to install `fuse2`? Run with `./Moss_0.1.0_amd64.AppImage --appimage-extract-and-run`.)*
+
 ---
 
-## Arch / CachyOS & Wayland Notes
+## CachyOS / Arch & Wayland Troubleshooting
 
-- **FUSE 2 for AppImages:** Install `fuse2` on Arch/CachyOS (`sudo pacman -S fuse2`) or `libfuse2t64` on Debian/Ubuntu. Alternatively, run without FUSE:
-  ```bash
-  ./Moss_0.1.0_amd64.AppImage --appimage-extract-and-run
-  ```
-- **Wayland / NVIDIA / Mesa WebKitGTK Workaround:** If you hit a blank window, resize flicker, or WebKitGTK Wayland `Error 71` (e.g., on KDE Plasma 6 or Hyprland with newer drivers), launch with:
+- **Wayland / NVIDIA / Mesa blank window or `Error 71`:** On newer CachyOS / Arch drivers (KDE Plasma 6, Hyprland), launch with:
   ```bash
   WEBKIT_DISABLE_DMABUF_RENDERER=1 ./Moss_0.1.0_amd64.AppImage
   ```
+- **No audio output:** Moss uses ALSA via `cpal`. PipeWire users on CachyOS / Arch should make sure `pipewire-alsa` is installed (`sudo pacman -S pipewire-alsa`).
+- **App menu shortcut:** Optionally integrate the `.AppImage` into your launcher using a tool like Gear Lever, or create a `.desktop` entry pointing to it.
 
 ---
 
